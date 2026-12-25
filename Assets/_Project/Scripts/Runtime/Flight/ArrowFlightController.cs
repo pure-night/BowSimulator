@@ -1,0 +1,352 @@
+using System;
+using UnityEngine;
+
+namespace BowSimulator.Flight
+{
+    /// <summary>
+    /// 임의의 화살 시각 오브젝트에 독립적으로 부착해 결정론적 탄도 비행과 충돌을 구동하는 컴포넌트 (§4.1~§4.5).
+    /// 무기·점수판·회수·아트·UI에 의존하지 않으며, 발사 입력(촉 월드 위치·방향·속력·질량)만 받아
+    /// 최초/후속 충돌 및 비행 종료(박힘·낙하·구역 이탈·시간 초과)를 이벤트로 통지한다.
+    /// </summary>
+    [DisallowMultipleComponent]
+    public sealed class ArrowFlightController : MonoBehaviour
+    {
+        [Header("설정 및 시각 대상")]
+        [SerializeField] private ArrowFlightConfig _flightConfig;
+
+        [Tooltip("비행 위치·회전을 적용할 대상 Transform. 비어 있으면 이 컴포넌트의 Transform을 사용한다.")]
+        [SerializeField] private Transform _visualRoot;
+
+        [Tooltip("화살 촉 위치를 가리키는 자식 Transform (선택). 비어 있으면 Tip Local Offset을 사용한다.")]
+        [SerializeField] private Transform _tipPoint;
+
+        [Tooltip("Tip Point가 비어 있을 때 Visual Root 기준 촉의 로컬 오프셋.")]
+        [SerializeField] private Vector3 _tipLocalOffset = Vector3.zero;
+
+        [Header("낙하 및 종료 처리")]
+        [Tooltip("떨어짐(Drop) 종료 시 물리 굴림을 활성화할 Rigidbody (선택).")]
+        [SerializeField] private Rigidbody _dropRigidbody;
+
+        [SerializeField] private bool _enableDynamicRigidbodyOnDrop = true;
+
+        [Tooltip("구역 이탈 또는 최대 비행 시간 초과 시 오브젝트를 자동 파괴할지 여부. 풀링 사용 시 false 유지.")]
+        [SerializeField] private bool _autoDestroyOnOutOfBoundsOrTimeout = false;
+
+        [Tooltip("true이면 Update 자동 갱신을 끄고 외부에서 StepFlight(dt)로 직접 진행한다 (테스트·결정론 제어용).")]
+        [SerializeField] private bool _useManualStepping = false;
+
+        [Tooltip("비행 중 자기 충돌에서 제외할 Collider 목록. 비어 있으면 Awake 시 자식 Collider를 자동 수집한다.")]
+        [SerializeField] private Collider[] _selfIgnoredColliders;
+
+        private readonly ArrowFlightSimulation _simulation = new ArrowFlightSimulation();
+
+        private Action<ArrowImpactInfo> _handleImpactCallback;
+        private Action<ArrowFlightEndInfo> _handleFlightEndedCallback;
+
+        private Vector3 _cachedTipOffsetScaled;
+        private Vector3 _lastAppliedForward = Vector3.forward;
+        private Vector3 _referenceUp = Vector3.up;
+        private bool _isInitialized;
+
+        /// <summary>화살의 최초 충돌 시 1회 발생한다.</summary>
+        public event Action<ArrowImpactInfo> OnFirstImpact;
+
+        /// <summary>튕김 또는 관통 이후 2번째 이상의 후속 충돌마다 발생한다.</summary>
+        public event Action<ArrowImpactInfo> OnSubsequentImpact;
+
+        /// <summary>최초·후속을 포함한 모든 충돌마다 시간 순서대로 발생한다.</summary>
+        public event Action<ArrowImpactInfo> OnAnyImpact;
+
+        /// <summary>박힘, 떨어짐, 구역 이탈, 최대 비행 시간 초과 또는 취소로 비행이 종료될 때 1회 발생한다.</summary>
+        public event Action<ArrowFlightEndInfo> OnFlightEnded;
+
+        public ArrowFlightConfig FlightConfig => _flightConfig;
+        public ArrowFlightState State => _simulation.State;
+        public bool IsFlying => _simulation.IsFlying;
+        public Vector3 CurrentTipPosition => _simulation.CurrentTipPosition;
+        public Vector3 CurrentVelocity => _simulation.CurrentVelocity;
+        public float SimulatedFlightTime => _simulation.SimulatedFlightTime;
+        public int ImpactCount => _simulation.ImpactCount;
+        public int RicochetCount => _simulation.RicochetCount;
+        public bool HasRicocheted => _simulation.HasRicocheted;
+        public bool HasPenetrated => _simulation.HasPenetrated;
+        public bool HasFirstImpact => _simulation.HasFirstImpact;
+        public ArrowImpactInfo FirstImpact => _simulation.FirstImpact;
+        public bool HasLastImpact => _simulation.HasLastImpact;
+        public ArrowImpactInfo LastImpact => _simulation.LastImpact;
+        public ArrowFlightEndInfo LastEndInfo => _simulation.LastEndInfo;
+
+        public bool UseManualStepping
+        {
+            get => _useManualStepping;
+            set => _useManualStepping = value;
+        }
+
+        private void Awake()
+        {
+            EnsureInitialized();
+        }
+
+        private void Update()
+        {
+            if (_useManualStepping || !_simulation.IsFlying)
+            {
+                return;
+            }
+
+            StepFlight(Time.deltaTime);
+        }
+
+        /// <summary>
+        /// 런타임 또는 테스트에서 설정과 시각 참조를 코드로 연결한다.
+        /// </summary>
+        public void Configure(
+            ArrowFlightConfig config,
+            Transform visualRoot = null,
+            Transform tipPoint = null,
+            Vector3? tipLocalOffset = null,
+            bool useManualStepping = false,
+            bool enableDynamicRigidbodyOnDrop = true,
+            bool autoDestroyOnOutOfBoundsOrTimeout = false)
+        {
+            EnsureInitialized();
+            _flightConfig = config;
+            if (visualRoot != null)
+            {
+                _visualRoot = visualRoot;
+            }
+
+            if (tipPoint != null)
+            {
+                _tipPoint = tipPoint;
+            }
+
+            if (tipLocalOffset.HasValue)
+            {
+                _tipLocalOffset = tipLocalOffset.Value;
+            }
+
+            _useManualStepping = useManualStepping;
+            _enableDynamicRigidbodyOnDrop = enableDynamicRigidbodyOnDrop;
+            _autoDestroyOnOutOfBoundsOrTimeout = autoDestroyOnOutOfBoundsOrTimeout;
+            CacheTipOffset();
+        }
+
+        /// <summary>
+        /// 촉 월드 위치·방향·속력·질량만으로 즉시 화살 비행을 시작한다 (§4.1).
+        /// </summary>
+        public void Launch(
+            Vector3 tipWorldPosition,
+            Vector3 direction,
+            float speedMetersPerSecond,
+            float massKg = ArrowBallisticsConstants.DefaultArrowMassKg,
+            Vector3 windVelocity = default)
+        {
+            ArrowLaunchParams launchParams = new ArrowLaunchParams(
+                tipWorldPosition,
+                direction,
+                speedMetersPerSecond,
+                massKg,
+                windVelocity);
+            Launch(launchParams, null, null);
+        }
+
+        /// <summary>
+        /// <see cref="ArrowLaunchParams"/>로 즉시 화살 비행을 시작한다.
+        /// 발사 순간을 화살 독립 시계 0초로 초기화하며, 시각 오브젝트를 즉시 발사 자세에 정렬한다.
+        /// </summary>
+        public void Launch(
+            ArrowLaunchParams launchParams,
+            ArrowFlightConfig overrideConfig = null,
+            IArrowSegmentCaster overrideCaster = null)
+        {
+            EnsureInitialized();
+            CacheTipOffset();
+
+            if (_dropRigidbody != null)
+            {
+                _dropRigidbody.isKinematic = true;
+                _dropRigidbody.useGravity = false;
+            }
+
+            ArrowFlightConfig activeConfig = overrideConfig != null ? overrideConfig : _flightConfig;
+            _simulation.Launch(launchParams, activeConfig, overrideCaster, _selfIgnoredColliders);
+
+            InitializeOrientationFrame(launchParams.Direction);
+            ApplyTipPose(launchParams.TipWorldPosition, launchParams.Direction);
+        }
+
+        /// <summary>
+        /// 지정한 경과 시간(초)만큼 비행을 진행하고 보간된 시각 자세를 반영한다.
+        /// </summary>
+        public void StepFlight(float deltaTime)
+        {
+            if (!_simulation.IsFlying)
+            {
+                return;
+            }
+
+            _simulation.Advance(deltaTime, _handleImpactCallback, _handleFlightEndedCallback);
+
+            if (_simulation.IsFlying)
+            {
+                _simulation.GetInterpolatedPose(out Vector3 interpolatedTip, out Vector3 interpolatedForward);
+                ApplyTipPose(interpolatedTip, interpolatedForward);
+            }
+        }
+
+        /// <summary>
+        /// 진행 중인 비행을 중단한다.
+        /// </summary>
+        public void CancelFlight()
+        {
+            if (!_simulation.IsFlying)
+            {
+                return;
+            }
+
+            _simulation.CancelFlight(_handleFlightEndedCallback);
+        }
+
+        /// <summary>
+        /// 회수·재사용을 위해 시뮬레이션 상태와 충돌 기록을 완전히 초기화한다 (§4.6).
+        /// </summary>
+        public void ResetToIdle()
+        {
+            EnsureInitialized();
+            _simulation.ResetToIdle();
+
+            if (_dropRigidbody != null)
+            {
+                _dropRigidbody.isKinematic = true;
+                _dropRigidbody.useGravity = false;
+            }
+        }
+
+        private void EnsureInitialized()
+        {
+            if (_isInitialized)
+            {
+                return;
+            }
+
+            _isInitialized = true;
+
+            if (_visualRoot == null)
+            {
+                _visualRoot = transform;
+            }
+
+            if (_dropRigidbody == null)
+            {
+                _dropRigidbody = GetComponent<Rigidbody>();
+            }
+
+            if (_selfIgnoredColliders == null || _selfIgnoredColliders.Length == 0)
+            {
+                _selfIgnoredColliders = GetComponentsInChildren<Collider>(true);
+            }
+
+            _handleImpactCallback = HandleSimulationImpact;
+            _handleFlightEndedCallback = HandleSimulationFlightEnded;
+
+            CacheTipOffset();
+        }
+
+        private void CacheTipOffset()
+        {
+            Transform root = _visualRoot != null ? _visualRoot : transform;
+            Vector3 localOffset = _tipPoint != null
+                ? root.InverseTransformPoint(_tipPoint.position)
+                : _tipLocalOffset;
+            _cachedTipOffsetScaled = Vector3.Scale(localOffset, root.lossyScale);
+        }
+
+        private void HandleSimulationImpact(ArrowImpactInfo impactInfo)
+        {
+            if (impactInfo.IsFirstImpact)
+            {
+                OnFirstImpact?.Invoke(impactInfo);
+            }
+            else
+            {
+                OnSubsequentImpact?.Invoke(impactInfo);
+            }
+
+            OnAnyImpact?.Invoke(impactInfo);
+        }
+
+        private void HandleSimulationFlightEnded(ArrowFlightEndInfo endInfo)
+        {
+            ApplyTipPose(endInfo.FinalTipPosition, endInfo.FinalDirection);
+
+            if (endInfo.EndReason == ArrowFlightEndReason.Dropped &&
+                _enableDynamicRigidbodyOnDrop &&
+                _dropRigidbody != null)
+            {
+                _dropRigidbody.isKinematic = false;
+                _dropRigidbody.useGravity = true;
+                _dropRigidbody.linearVelocity = endInfo.DropInitialVelocity;
+            }
+
+            OnFlightEnded?.Invoke(endInfo);
+
+            if (_autoDestroyOnOutOfBoundsOrTimeout &&
+                (endInfo.EndReason == ArrowFlightEndReason.OutOfBounds ||
+                 endInfo.EndReason == ArrowFlightEndReason.MaxFlightTimeExceeded))
+            {
+                Destroy(gameObject);
+            }
+        }
+
+        private void InitializeOrientationFrame(Vector3 initialForward)
+        {
+            Vector3 forward = initialForward.sqrMagnitude >= ArrowBallisticsConstants.MinValidVectorSqrMagnitude
+                ? initialForward.normalized
+                : Vector3.forward;
+
+            _lastAppliedForward = forward;
+            _referenceUp = Mathf.Abs(Vector3.Dot(forward, Vector3.up)) < 0.999f
+                ? Vector3.up
+                : Vector3.right;
+        }
+
+        private void ApplyTipPose(Vector3 tipWorldPosition, Vector3 forwardDirection)
+        {
+            Transform root = _visualRoot != null ? _visualRoot : transform;
+
+            Vector3 forward = forwardDirection.sqrMagnitude >= ArrowBallisticsConstants.MinValidVectorSqrMagnitude
+                ? forwardDirection.normalized
+                : _lastAppliedForward;
+
+            float alignment = Vector3.Dot(_lastAppliedForward, forward);
+            if (alignment < -0.999f)
+            {
+                _referenceUp = Mathf.Abs(Vector3.Dot(forward, Vector3.up)) < 0.999f
+                    ? Vector3.up
+                    : Vector3.right;
+            }
+            else
+            {
+                Quaternion deltaRotation = Quaternion.FromToRotation(_lastAppliedForward, forward);
+                Vector3 transportedUp = deltaRotation * _referenceUp;
+                Vector3 projectedUp = Vector3.ProjectOnPlane(transportedUp, forward);
+                if (projectedUp.sqrMagnitude >= ArrowBallisticsConstants.MinValidVectorSqrMagnitude)
+                {
+                    _referenceUp = projectedUp.normalized;
+                }
+                else
+                {
+                    _referenceUp = Mathf.Abs(Vector3.Dot(forward, Vector3.up)) < 0.999f
+                        ? Vector3.up
+                        : Vector3.right;
+                }
+            }
+
+            _lastAppliedForward = forward;
+            Quaternion targetRotation = Quaternion.LookRotation(forward, _referenceUp);
+            Vector3 rootWorldPosition = tipWorldPosition - (targetRotation * _cachedTipOffsetScaled);
+            root.SetPositionAndRotation(rootWorldPosition, targetRotation);
+        }
+    }
+}
