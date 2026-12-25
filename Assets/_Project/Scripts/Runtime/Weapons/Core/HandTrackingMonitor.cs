@@ -27,6 +27,7 @@ namespace BowSimulator.Weapons
         private Vector3 _blendStartPosition;
 
         private bool _wasActiveLoadedHand;
+        private Vector3 _occludedLocalToHead;
 
         public TrackingState State => _state;
         public Vector3 ResolvedPosition => _resolvedPosition;
@@ -48,10 +49,9 @@ namespace BowSimulator.Weapons
             BowInteractionConfig config)
         {
             float dt = Mathf.Max(0f, deltaTime);
-            bool hardLoss = !handInput.IsConnected || !handInput.HasValidRotation || !handInput.HasValidButtons;
-            IsHardLost = hardLoss;
+            IsHardLost = !handInput.IsConnected || !handInput.HasValidRotation || !handInput.HasValidButtons;
 
-            if (hardLoss)
+            if (IsHardLost)
             {
                 _state = TrackingState.FullLoss;
                 _continuousVisibleSeconds = 0f;
@@ -95,29 +95,17 @@ namespace BowSimulator.Weapons
 
                     if (_continuousVisibleSeconds >= config.TrackingRecoveryConfirmSeconds - 1e-6f)
                     {
-                        TrackingState previousState = _state;
+                        float remainder = Mathf.Max(0f, _continuousVisibleSeconds - config.TrackingRecoveryConfirmSeconds);
                         _state = TrackingState.Normal;
                         _occlusionElapsedSeconds = 0f;
                         RecordConfirmedPose(handInput.Position, handInput.Rotation, headCenterPosition, headRotation);
-
-                        if (previousState != TrackingState.Normal && _hasConfirmedOnce)
-                        {
-                            StartBlend(config.TrackingRecoveryBlendSeconds);
-                        }
-
-                        AdvanceResolvedPosition(handInput.Position, dt);
+                        StartBlend(config.TrackingRecoveryBlendSeconds);
+                        AdvanceResolvedPosition(handInput.Position, remainder);
                     }
-                    else
+                    else if (_state == TrackingState.BriefOcclusion)
                     {
-                        Vector3 fallbackPos = ComputeHeadRelativeFallback(headCenterPosition, headRotation);
-                        if (_state == TrackingState.BriefOcclusion)
-                        {
-                            AdvanceResolvedPosition(handInput.Position, dt);
-                        }
-                        else
-                        {
-                            _resolvedPosition = _hasConfirmedOnce ? _resolvedPosition : fallbackPos;
-                        }
+                        // Do not snap to a tentative pose during a short tracking flicker.
+                        _resolvedPosition = headCenterPosition + headRotation * _occludedLocalToHead;
                     }
                 }
             }
@@ -172,6 +160,7 @@ namespace BowSimulator.Weapons
                         dt,
                         config);
                     AdvanceResolvedPosition(targetPos, dt);
+                    _occludedLocalToHead = Quaternion.Inverse(headRotation) * (_resolvedPosition - headCenterPosition);
                 }
             }
 

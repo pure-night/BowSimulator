@@ -94,6 +94,8 @@ namespace BowSimulator.Tests.PlayMode.Weapons
                     // Load projectile
                     WeaponFrameOutput loaded = driver.Step(gripIn, drawIn, externalLoadRequested: true);
                     Assert.IsTrue(loaded.Events.HasArrowNocked);
+                    Assert.AreEqual(HandState.Empty, loaded.RightHand.State);
+                    Assert.That(Vector3.Distance(drawIn.Position, loaded.RightHand.VirtualPosition), Is.LessThan(0.001f));
 
                     // F2-5: Lock & fire 10 times -> 0 shots
                     bool menu = cause == 0;
@@ -128,6 +130,7 @@ namespace BowSimulator.Tests.PlayMode.Weapons
                     }
 
                     Assert.IsFalse(driver.Controller.LastOutput.Weapon.IsSafetyLocked);
+                    Assert.AreEqual(HandState.Empty, driver.Controller.LastOutput.RightHand.State);
 
                     // Wait 1s without new signal -> 0 shots
                     for (int f = 0; f < 50; f++)

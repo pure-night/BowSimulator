@@ -65,12 +65,12 @@ namespace BowSimulator.Weapons
                 return unobstructedRotation;
             }
 
-            if (!IsBowLimbBlockedAtRotation(gripPosition, unobstructedRotation, profile))
+            if (!IsBlockedAtRotation(gripPosition, unobstructedRotation, profile, drawDistanceMeters, nockSide))
             {
                 return unobstructedRotation;
             }
 
-            if (IsBowLimbBlockedAtRotation(gripPosition, referenceRotation, profile))
+            if (IsBlockedAtRotation(gripPosition, referenceRotation, profile, drawDistanceMeters, nockSide))
             {
                 return referenceRotation;
             }
@@ -81,7 +81,7 @@ namespace BowSimulator.Weapons
             {
                 float mid = 0.5f * (low + high);
                 Quaternion candidate = Quaternion.Slerp(referenceRotation, unobstructedRotation, mid);
-                if (IsBowLimbBlockedAtRotation(gripPosition, candidate, profile))
+                if (IsBlockedAtRotation(gripPosition, candidate, profile, drawDistanceMeters, nockSide))
                 {
                     high = mid;
                 }
@@ -104,11 +104,23 @@ namespace BowSimulator.Weapons
             return Physics.Linecast(restPosition, endPoint, _obstacleLayerMask, _triggerInteraction);
         }
 
-        private bool IsBowLimbBlockedAtRotation(
+        private bool IsBlockedAtRotation(
             Vector3 gripPosition,
             Quaternion bowRotation,
-            WeaponProfile profile)
+            WeaponProfile profile,
+            float drawDistanceMeters,
+            NockSide nockSide)
         {
+            if (nockSide != NockSide.None)
+            {
+                var nock = gripPosition + bowRotation * profile.GetLocalDrawnNockPosition(drawDistanceMeters);
+                var rest = gripPosition + bowRotation * profile.GetLocalArrowRestPosition(nockSide);
+                var axis = profile.UsesTwoHandAlignment ? (rest - nock).normalized : bowRotation * Vector3.forward;
+                var tip = nock + axis * profile.ArrowLengthMeters;
+                if (Physics.CheckCapsule(nock, tip, profile.ArrowShaftRadiusMeters, _obstacleLayerMask, _triggerInteraction))
+                    return true;
+            }
+
             float halfLength = profile.TotalLengthMeters * 0.5f;
             Vector3 up = bowRotation * Vector3.up;
             Vector3 upperTip = gripPosition + up * halfLength;

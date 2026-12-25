@@ -123,7 +123,9 @@ namespace BowSimulator.Tests.EditMode.Weapons
                 strIn.Position = hBow.Profile.GetLocalDrawnNockPosition(0.40f);
                 for (int f = 0; f < 20; f++)
                 {
-                    hBow.StepByRole(HandSide.Left, bowIn, strIn);
+                    var grazing = hBow.StepByRole(HandSide.Left, bowIn, strIn);
+                    Assert.IsFalse(grazing.Weapon.IsWallBlocked, $"Grazing frame {f}");
+                    Assert.LessOrEqual(grazing.Weapon.StringHandObstacleOffsetMeters, 0.05f);
                 }
 
                 strIn.GripValue = 0f;
