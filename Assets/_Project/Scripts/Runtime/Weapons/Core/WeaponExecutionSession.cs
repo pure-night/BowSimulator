@@ -1456,7 +1456,7 @@ namespace BowSimulator.Weapons
                             _gripDetectors[(int)oppositeHand].ClearLockedGrabMode();
                         }
                     }
-                    else
+                    else if (oppositeHoldingArrow)
                     {
                         _handStates[(int)oppositeHand] = HandState.ArrowNocked;
                         _retrieveArmed = true;
