@@ -739,7 +739,11 @@ namespace BowSimulator.Weapons
                         _isStringAligned = false;
                         _requiresRetrieveRearmAfterBlend = true;
                         _retrieveArmed = false;
-                        _alignmentSolver.BeginReturnToWrist(_config.AlignmentBlendSeconds, targetDraw);
+                        float handDraw = BowAlignmentSolver.ComputeTwoHandDrawDistance(bowHandPos, stringHandPos, _profile);
+                        if (handDraw > targetDraw + 1e-5f)
+                            _alignmentSolver.BeginReturnToWrist(_config.AlignmentBlendSeconds, targetDraw);
+                        else
+                            _alignmentSolver.StartAlignmentBlend(_config.AlignmentBlendSeconds);
                         targetRot = bowHandRot;
                         targetDraw = BowAlignmentSolver.ComputeNockedTargetDrawDistance(
                             bowHandPos,
@@ -831,7 +835,8 @@ namespace BowSimulator.Weapons
                 preLimbBowRot,
                 _hasVisibleBowPose ? _lastVisibleBowRot : bowHandRot,
                 preLimbDraw,
-                _loadingProcedure.CurrentNockSide,
+                _loadingProcedure.HasLoadedProjectile && !usesRestAxis
+                    ? NockSide.Center : _loadingProcedure.CurrentNockSide,
                 _profile);
 
             finalSnapshot = BowAlignmentSolver.BuildSnapshot(
