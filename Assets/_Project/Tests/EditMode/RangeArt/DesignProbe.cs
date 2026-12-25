@@ -124,28 +124,34 @@ namespace BowSimulator.Tests.EditMode.RangeArt
 
         private static float Raycast(ArtMesh mesh, Vector3 origin, Vector3 direction)
         {
+            // Project shared vertices identically on both sides of a seam. At 50 m
+            // two independent float barycentric sums can both reject the centre ray.
+            int z = Mathf.Abs(direction.x) > Mathf.Abs(direction.y) ? 0 : 1;
+            if (Mathf.Abs(direction.z) > Mathf.Abs(direction[z])) z = 2;
+            if (direction[z] == 0f) return float.MaxValue;
+            int x = (z + 1) % 3;
+            int y = (z + 2) % 3;
+            double inverse = 1d / direction[z];
+            (double X, double Y, double T) Project(Vector3 point)
+            {
+                double t = ((double)point[z] - origin[z]) * inverse;
+                return ((double)point[x] - origin[x] - t * direction[x],
+                        (double)point[y] - origin[y] - t * direction[y], t);
+            }
             float nearest = float.MaxValue;
             for (int i = 0; i < mesh.Triangles.Count; i += 3)
             {
-                Vector3 a = mesh.Vertices[mesh.Triangles[i]];
-                Vector3 edge1 = mesh.Vertices[mesh.Triangles[i + 1]] - a;
-                Vector3 edge2 = mesh.Vertices[mesh.Triangles[i + 2]] - a;
-                Vector3 p = Vector3.Cross(direction, edge2);
-                float determinant = Vector3.Dot(edge1, p);
-                if (Mathf.Abs(determinant) < 1e-10f)
-                {
-                    continue;
-                }
-
-                Vector3 offset = origin - a;
-                float u = Vector3.Dot(offset, p) / determinant;
-                Vector3 q = Vector3.Cross(offset, edge1);
-                float v = Vector3.Dot(direction, q) / determinant;
-                float distance = Vector3.Dot(edge2, q) / determinant;
-                if (u >= 0f && v >= 0f && u + v <= 1f && distance > 0.001f)
-                {
-                    nearest = Mathf.Min(nearest, distance);
-                }
+                var a = Project(mesh.Vertices[mesh.Triangles[i]]);
+                var b = Project(mesh.Vertices[mesh.Triangles[i + 1]]);
+                var c = Project(mesh.Vertices[mesh.Triangles[i + 2]]);
+                double u = b.X * c.Y - b.Y * c.X;
+                double v = c.X * a.Y - c.Y * a.X;
+                double w = a.X * b.Y - a.Y * b.X;
+                if ((u < 0 || v < 0 || w < 0) && (u > 0 || v > 0 || w > 0)) continue;
+                double sum = u + v + w;
+                if (sum == 0) continue;
+                double distance = (u * a.T + v * b.T + w * c.T) / sum;
+                if (distance > 0.001 && distance < nearest) nearest = (float)distance;
             }
 
             return nearest;
