@@ -8,6 +8,64 @@ namespace BowSimulator.Tests.EditMode.Weapons
     public sealed class TrackingAndSafetyLockTests
     {
         [Test]
+        public void S4_OneFrameFlickerPreservesOccludedPoseUntilConfirmedThenBlends()
+        {
+            var config = BowInteractionConfig.CreateDefault();
+            try
+            {
+                var monitor = new HandTrackingMonitor();
+                var hand = HandFrameInput.CreateConnected(Vector3.zero, Quaternion.identity);
+                void Step() => monitor.Update(hand, Vector3.zero, Quaternion.identity, true, 0.02f, config);
+                Step();
+                hand.HasValidPosition = false;
+                Step();
+                hand.Position = Vector3.right * 0.2f;
+                hand.HasValidPosition = true;
+                Step();
+                Assert.AreEqual(Vector3.zero, monitor.ResolvedPosition);
+                hand.HasValidPosition = false;
+                Step();
+                Assert.That(monitor.OcclusionElapsedSeconds, Is.EqualTo(0.06f).Within(0.00001f));
+                hand.HasValidPosition = true;
+                for (int i = 0; i < 5; i++) Step();
+                Assert.AreEqual(TrackingState.Normal, monitor.State);
+                Assert.Less(monitor.ResolvedPosition.x, 0.001f);
+                Step();
+                Assert.That(monitor.ResolvedPosition.x, Is.InRange(0.001f, 0.05f));
+                for (int i = 0; i < 4; i++) Step();
+                Assert.That(monitor.ResolvedPosition.x, Is.EqualTo(0.2f).Within(0.0001f));
+            }
+            finally { Object.DestroyImmediate(config); }
+        }
+
+        [TestCase(0.40f)]
+        [TestCase(0.10f)]
+        public void S4_OutsideCheekTimeoutIncludesUnconfirmedVisibility(float deviation)
+        {
+            var config = BowInteractionConfig.CreateDefault();
+            try
+            {
+                var monitor = new HandTrackingMonitor();
+                var hand = HandFrameInput.CreateConnected(Vector3.forward, Quaternion.identity);
+                monitor.Update(hand, Vector3.zero, Quaternion.identity, true, 0.01f, config);
+                hand.HasValidPosition = false;
+                hand.HasEstimatedPosition = true;
+                hand.Position += Vector3.right * deviation;
+                for (int i = 0; i < 24; i++)
+                {
+                    hand.HasValidPosition = i % 4 == 3;
+                    monitor.Update(hand, Vector3.zero, Quaternion.identity, true, 0.02f, config);
+                }
+                Assert.AreEqual(TrackingState.BriefOcclusion, monitor.State);
+                if (deviation > 0.3f) Assert.Less(monitor.ResolvedPosition.x, 0.001f);
+                hand.HasValidPosition = false;
+                monitor.Update(hand, Vector3.zero, Quaternion.identity, true, 0.03f, config);
+                Assert.AreEqual(TrackingState.FullLoss, monitor.State);
+            }
+            finally { Object.DestroyImmediate(config); }
+        }
+
+        [Test]
         public void S1_AllLockCausesWeaponStatesAndGripModes_ZeroAccidentalFires()
         {
             GripMode[] modes = { GripMode.Hold, GripMode.Toggle };
