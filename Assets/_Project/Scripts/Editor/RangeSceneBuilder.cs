@@ -191,9 +191,9 @@ namespace BowSimulator.Editor
                 Set(controller,"interactionConfig",config);
                 controller.ApplyModifiedPropertiesWithoutUndo();
                 target.ApplyModifiedPropertiesWithoutUndo();
-                AssetDatabase.SaveAssets();
                 if (!EditorSceneManager.SaveScene(scene,ScenePath)) throw new InvalidOperationException(ScenePath);
                 EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath,true) };
+                AssetDatabase.SaveAssets();
             }
             finally
             {

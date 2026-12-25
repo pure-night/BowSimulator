@@ -1,0 +1,32 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8fb04b542ba5483896f0c36c7cc170e4, type: 3}
+  m_Name: Longbow
+  m_EditorClassIdentifier: BowSimulator.Runtime::BowSimulator.Weapons.WeaponProfile
+  _weaponId: longbow_mvp
+  _totalLengthMeters: 1.7
+  _braceHeightMeters: 0.16
+  _restHeightMeters: 0.04
+  _restLateralOffsetMeters: 0.015
+  _arrowLengthMeters: 0.9
+  _arrowMassKg: 0.03
+  _arrowShaftRadiusMeters: 0.004
+  _standardDrawLengthMeters: 0.55
+  _maxArrowEnergyJoules: 34.56
+  _peakDrawForceNewtons: 180
+  _usesFixedLatchedEnergy: 0
+  _usesTwoHandAlignment: 1
+  _drawForceCurve:
+  - _drawRatio: 0
+    _forceRatio: 0
+  - _drawRatio: 1
+    _forceRatio: 1
