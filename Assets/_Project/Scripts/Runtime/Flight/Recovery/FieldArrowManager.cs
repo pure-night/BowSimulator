@@ -260,7 +260,7 @@ namespace BowSimulator.Flight.Recovery
                         record.PendingRemovalReason = FieldArrowRemovalReason.Cancelled;
                         _pendingRemovals.Add(record);
                     }
-                    else if (!ArrowBallisticsIntegrator.IsWithinBounds(root.position, boundsMin, boundsMax))
+                    else if (!ArrowBallisticsIntegrator.IsWithinBounds(DroppedTip(record), boundsMin, boundsMax))
                     {
                         record.PendingRemovalReason = FieldArrowRemovalReason.OutOfBounds;
                         _pendingRemovals.Add(record);
@@ -452,7 +452,7 @@ namespace BowSimulator.Flight.Recovery
                 controller.SetDropPhysicsActive(true, initialVelocity);
             }
 
-            if (IsDroppedOutsideBounds(resolvedRoot))
+            if (IsDroppedOutsideBounds(record))
             {
                 record.State = FieldArrowState.Held;
                 RemoveRecordInternal(record, FieldArrowRemovalReason.OutOfBounds);
@@ -491,7 +491,7 @@ namespace BowSimulator.Flight.Recovery
                 record.FlightController.SetDropPhysicsActive(true, initialVelocity);
             }
 
-            if (IsDroppedOutsideBounds(record.VisualRoot))
+            if (IsDroppedOutsideBounds(record))
             {
                 RemoveRecordInternal(record, FieldArrowRemovalReason.OutOfBounds);
                 return true;
@@ -1170,7 +1170,7 @@ namespace BowSimulator.Flight.Recovery
                     break;
 
                 case ArrowFlightEndReason.Dropped:
-                    if (IsDroppedOutsideBounds(record.VisualRoot))
+                    if (IsDroppedOutsideBounds(record))
                     {
                         RemoveRecordInternal(record, FieldArrowRemovalReason.OutOfBounds);
                         return;
@@ -1388,19 +1388,25 @@ namespace BowSimulator.Flight.Recovery
             }
         }
 
-        private bool IsDroppedOutsideBounds(Transform root)
+        private Vector3 DroppedTip(FieldArrowRecord record)
+        {
+            GetArrowShaftWorld(record, GetArrowLengthMeters(), out _, out var tip);
+            return tip;
+        }
+
+        private bool IsDroppedOutsideBounds(FieldArrowRecord record)
         {
             if (!GetUseRangeBoundsForDroppedArrows())
             {
                 return false;
             }
 
-            if (root == null)
+            if (record.VisualRoot == null)
             {
                 return true;
             }
 
-            return !ArrowBallisticsIntegrator.IsWithinBounds(root.position, GetRangeBoundsMin(), GetRangeBoundsMax());
+            return !ArrowBallisticsIntegrator.IsWithinBounds(DroppedTip(record), GetRangeBoundsMin(), GetRangeBoundsMax());
         }
 
         private void NotifyStateChanged(FieldArrowRecord record)

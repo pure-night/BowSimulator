@@ -392,6 +392,11 @@ namespace BowSimulator.Tests.PlayMode.Flight.Recovery
             StepControllerUntilNotFlying(flyingOob);
 
             Assert.AreEqual(ArrowFlightState.EndedOutOfBounds, flyingOob.State);
+            // 같은 풀 객체를 다시 놓으면 이전 종료 상태가 사라지고, 오늬가 안에 있어도 촉은 밖이다.
+            flyingOob.ApplyExternalRootPose(new Vector3(0f, 1f, 61.5f), Quaternion.identity);
+            int reusedId = _manager.RegisterDroppedArrow(flyingOob);
+            Assert.AreEqual(ArrowFlightState.Idle, flyingOob.State);
+            Assert.IsFalse(_manager.TryGetArrowSnapshot(reusedId, out _));
             Assert.IsFalse(_manager.TryGetArrowSnapshot(flyingOobId, out _));
             Assert.AreEqual(60, _manager.CountedFieldArrowCount);
             Assert.AreEqual(0, _manager.FadingArrowCount);
