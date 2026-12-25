@@ -1378,7 +1378,11 @@ namespace BowSimulator.Flight.Recovery
                      !_recordByController.ContainsKey(record.FlightController))
             {
                 record.FlightController.SetDropPhysicsActive(false);
-                record.FlightController.ResetToIdle();
+                // Keep terminal flight information observable for all event subscribers.
+                // Launch or explicit pool checkout initializes the next shot.
+                var state = record.FlightController.State;
+                if (state != ArrowFlightState.EndedOutOfBounds && state != ArrowFlightState.EndedTimeout)
+                    record.FlightController.ResetToIdle();
             }
         }
 
