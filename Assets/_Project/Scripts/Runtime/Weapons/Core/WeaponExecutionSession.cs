@@ -139,8 +139,38 @@ namespace BowSimulator.Weapons
             _hasVisibleBowPose = false;
         }
 
-        public WeaponFrameOutput Step(in WeaponFrameInput input)
+        public IFrameMotion Motion { get; set; }
+
+        private void AdvanceRig(ref WeaponFrameInput input, bool isPaused)
         {
+            var delta = Motion.Move(in input, isPaused);
+            if (!isPaused && delta.HasMotion)
+            {
+                delta.Apply(ref input.LeftHand);
+                delta.Apply(ref input.RightHand);
+                input.HeadCenterPosition = delta.Point(input.HeadCenterPosition);
+                input.HeadRotation = delta.Rotation * input.HeadRotation;
+                for (int i = 0; i < 2; i++)
+                {
+                    _trackingMonitors[i].MoveWithRig(in delta);
+                    if (!_hasPrevVirtualHand[i]) continue;
+                    _prevVirtualHandPositions[i] = delta.Point(_prevVirtualHandPositions[i]);
+                    _prevVirtualHandRotations[i] = delta.Rotation * _prevVirtualHandRotations[i];
+                }
+                if (_hasVisibleBowPose)
+                {
+                    _lastVisibleGripPos = delta.Point(_lastVisibleGripPos);
+                    _lastVisibleNockPos = delta.Point(_lastVisibleNockPos);
+                    _lastVisibleBowRot = delta.Rotation * _lastVisibleBowRot;
+                }
+                _alignmentSolver.MoveWithRig(in delta);
+            }
+            Motion.PrepareHands(ref input, isPaused);
+        }
+
+        public WeaponFrameOutput Step(in WeaponFrameInput source)
+        {
+            var input = source;
             float dt = Mathf.Max(0f, input.DeltaTime);
             WeaponActionEvent events = WeaponActionEvent.CreateEmpty();
             ArrowShotResult shotResult = default;
@@ -296,6 +326,7 @@ namespace BowSimulator.Weapons
             // Stage 3: Locomotion pause flag (§1.4 #3, §6.5)
             events.ShouldPauseLocomotion = _safetyLockController.HasAnyGlobalOrHandLock
                 || _safetyLockController.IsWeaponLocked;
+            if (Motion != null) AdvanceRig(ref input, events.ShouldPauseLocomotion);
 
             // Stage 4: Two-hand alignment, draw calculation & wall blocking (§1.4 #4, §2.5, §3.4)
             hasBowInHand = TryGetBowHand(out bowHand);

@@ -26,6 +26,18 @@ namespace BowSimulator.Weapons
         public bool IsBlendingPosition => _isBlendingPosition;
         public bool IsAnyBlendActive => _isBlendingRotation || _isBlendingPosition;
 
+        internal void MoveWithRig(in RigDelta delta)
+        {
+            _lastValidSwingAxis = delta.Rotation * _lastValidSwingAxis;
+            if (_hasVisibleState)
+            {
+                _currentVisibleGripPos = delta.Point(_currentVisibleGripPos);
+                _currentVisibleBowRot = delta.Rotation * _currentVisibleBowRot;
+            }
+            if (_isBlendingRotation) _rotBlendStart = delta.Rotation * _rotBlendStart;
+            if (_isBlendingPosition) _posBlendStart = delta.Point(_posBlendStart);
+        }
+
         public void Reset()
         {
             _lastValidSwingAxis = Vector3.up;

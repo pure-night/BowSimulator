@@ -40,6 +40,20 @@ namespace BowSimulator.Weapons
         public Vector3 LastConfirmedPosition => _lastConfirmedPosition;
         public bool HasConfirmedOnce => _hasConfirmedOnce;
 
+        internal void MoveWithRig(in RigDelta delta)
+        {
+            _resolvedPosition = delta.Point(_resolvedPosition);
+            _resolvedRotation = delta.Rotation * _resolvedRotation;
+            if (_hasConfirmedOnce)
+            {
+                _lastConfirmedPosition = delta.Point(_lastConfirmedPosition);
+                _lastConfirmedRotation = delta.Rotation * _lastConfirmedRotation;
+            }
+            if (_hasPreviousEstimatedPosition)
+                _previousEstimatedPosition = delta.Point(_previousEstimatedPosition);
+            if (_isBlendingPosition) _blendStartPosition = delta.Point(_blendStartPosition);
+        }
+
         public void Update(
             in HandFrameInput handInput,
             Vector3 headCenterPosition,
