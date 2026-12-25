@@ -1,0 +1,1132 @@
+using System;
+using System.Collections.Generic;
+using BowSimulator.Flight;
+using BowSimulator.Flight.Recovery;
+using BowSimulator.RangeArt;
+using BowSimulator.Scoring;
+using BowSimulator.Settings;
+using BowSimulator.Weapons;
+using UnityEngine;
+
+namespace BowSimulator.Projectiles
+{
+    /// <summary>
+    /// <see cref="BowSimulator.Weapons"/> 출력과 실제 화살 시각(<see cref="ArrowVisual"/>),
+    /// 결정론적 비행·충돌(<see cref="ArrowFlightController"/>), 현장 회수·60발 제한(<see cref="FieldArrowManager"/>),
+    /// 착탄 파편(<see cref="ImpactEffectVisual"/>), 점수 기록(<see cref="ScoreSession"/>),
+    /// 조준 보조(§4.3)를 통합 연결하는 런타임 코디네이터.
+    /// 매 프레임 StepFrame 직전에 양손별 <see cref="Prepare"/>를, 직후에 <see cref="Apply"/>를 호출한다.
+    /// </summary>
+    public sealed class RangeArrows : IDisposable
+    {
+        private const float DefaultHandAlignSeconds = 0.10f;
+        private const float TargetFrontFaceNormalDotThreshold = 0.90f;
+
+        private readonly RangeVisual _range;
+        private readonly ArrowVisual _arrowPrefab;
+        private readonly ImpactEffectVisual _impactEffect;
+        private readonly bool _ownsImpactEffectInstance;
+
+        private readonly ArrowFlightConfig _flightConfig;
+        private readonly bool _ownsFlightConfig;
+        private readonly ArrowRecoveryConfig _recoveryConfig;
+        private readonly bool _ownsRecoveryConfig;
+        private readonly ScoreSession _scoreSession;
+        private readonly RangePreferences _settings;
+        private readonly bool _useManualStep;
+
+        private readonly GameObject _hostObject;
+        private readonly Transform _poolRoot;
+        private readonly FieldArrowManager _fieldManager;
+        private readonly RangeSurfaceBinder _surfaceBinder;
+        private readonly ArrowAimAssistVisual _aimAssistVisual;
+
+        private readonly List<RangeArrowInstance> _allInstances = new List<RangeArrowInstance>(72);
+        private readonly Stack<RangeArrowInstance> _availablePool = new Stack<RangeArrowInstance>(72);
+        private readonly Dictionary<int, RangeArrowInstance> _activeById = new Dictionary<int, RangeArrowInstance>(72);
+        private readonly Dictionary<ArrowFlightController, RangeArrowInstance> _instanceByController =
+            new Dictionary<ArrowFlightController, RangeArrowInstance>(72);
+        private readonly List<FieldArrowGrabCandidate> _grabCandidateBuffer = new List<FieldArrowGrabCandidate>(8);
+        private readonly List<RangeArrowInstance> _stepScratch = new List<RangeArrowInstance>(16);
+
+        private readonly int[] _heldArrowId = new int[2];
+        private readonly int[] _pullingArrowId = new int[2];
+        private readonly bool[] _lastInputInQuiverEntrance = new bool[2];
+        private readonly Vector3[] _lastInputHandPosition = new Vector3[2];
+
+        private int _nockedArrowId;
+        private int _nextPoolSerial;
+        private bool _isDisposed;
+
+        /// <summary>실제 화살이 발사될 때 발생한다 (테스트·외부 피드백 관측용).</summary>
+        public event Action<int, ArrowLaunchParams> OnArrowLaunched;
+
+        /// <summary>비행 중인 화살이 표면에 충돌할 때 발생한다.</summary>
+        public event Action<int, ArrowImpactInfo> OnArrowImpacted;
+
+        public FieldArrowManager FieldManager => _fieldManager;
+        public ArrowFlightConfig FlightConfig => _flightConfig;
+        public ArrowRecoveryConfig RecoveryConfig => _recoveryConfig;
+        public int NockedArrowId => _nockedArrowId;
+        public int ActiveArrowCount => _activeById.Count;
+        public int PooledAvailableCount => _availablePool.Count;
+        public int BoundSurfaceCount => _surfaceBinder.BoundColliderCount;
+
+        public bool IsReticleVisible => _aimAssistVisual.IsReticleVisible;
+        public bool HasReticleHit => _aimAssistVisual.HasReticleHit;
+        public Vector3 ReticleHitPoint => _aimAssistVisual.ReticleHitPoint;
+        public bool IsTrajectoryVisible => _aimAssistVisual.IsTrajectoryVisible;
+        public int TrajectoryPointCount => _aimAssistVisual.TrajectoryPointCount;
+        public ArrowPredictionResult LastPrediction => _aimAssistVisual.LastPrediction;
+        public bool IsImpactMarkerVisible => _aimAssistVisual.IsImpactMarkerVisible;
+        public Vector3 ImpactMarkerPoint => _aimAssistVisual.ImpactMarkerPoint;
+
+        public RangeArrows(
+            RangeVisual range,
+            ArrowVisual arrowPrefab,
+            ImpactEffectVisual impactPrefab,
+            ArrowFlightConfig flight,
+            ArrowRecoveryConfig recovery,
+            Material lineMaterial,
+            ScoreSession score,
+            RangePreferences settings,
+            bool useManualStep = false,
+            Transform rootParent = null)
+        {
+            _range = range;
+            _arrowPrefab = arrowPrefab;
+            _scoreSession = score;
+            _settings = settings;
+            _useManualStep = useManualStep;
+
+            if (flight != null)
+            {
+                _flightConfig = flight;
+            }
+            else
+            {
+                _flightConfig = ArrowFlightConfig.CreateDefault();
+                _ownsFlightConfig = true;
+            }
+
+            if (recovery != null)
+            {
+                _recoveryConfig = recovery;
+            }
+            else
+            {
+                _recoveryConfig = ArrowRecoveryConfig.CreateDefault();
+                _ownsRecoveryConfig = true;
+            }
+
+            _hostObject = new GameObject("RangeArrowsHost");
+            if (rootParent != null)
+            {
+                _hostObject.transform.SetParent(rootParent, false);
+            }
+
+            GameObject poolGo = new GameObject("ArrowPool");
+            poolGo.transform.SetParent(_hostObject.transform, false);
+            _poolRoot = poolGo.transform;
+
+            _fieldManager = _hostObject.AddComponent<FieldArrowManager>();
+            _fieldManager.Configure(_recoveryConfig, useManualTick: useManualStep);
+            _fieldManager.OnArrowFadeUpdated += HandleArrowFadeUpdated;
+            _fieldManager.OnArrowRemoved += HandleArrowRemoved;
+
+            if (impactPrefab != null)
+            {
+                if (impactPrefab.gameObject.scene.IsValid())
+                {
+                    _impactEffect = impactPrefab;
+                    _ownsImpactEffectInstance = false;
+                }
+                else
+                {
+                    _impactEffect = UnityEngine.Object.Instantiate(impactPrefab, _hostObject.transform);
+                    _impactEffect.name = "ImpactEffectVisual";
+                    _ownsImpactEffectInstance = true;
+                }
+            }
+
+            _surfaceBinder = new RangeSurfaceBinder(range);
+            _aimAssistVisual = new ArrowAimAssistVisual(_hostObject.transform, lineMaterial);
+        }
+
+        /// <summary>
+        /// <see cref="WeaponControllerBehaviour.StepFrame"/> 호출 직전에 양손별로 호출한다.
+        /// 뽑기 진행·이탈·취소 신호를 <paramref name="input"/>에 반영하고,
+        /// 빈손 쥐기 후보(<see cref="GrabCandidateKind.EmbeddedArrow"/>·<see cref="GrabCandidateKind.DroppedArrow"/>)를
+        /// <paramref name="candidates"/>에 추가한다.
+        /// </summary>
+        public void Prepare(
+            HandSide side,
+            ref HandFrameInput input,
+            List<GrabCandidate> candidates,
+            bool cancelPull = false)
+        {
+            if (_isDisposed)
+            {
+                return;
+            }
+
+            int idx = (int)side;
+            input.IsEmbeddedArrowPullCompleted = false;
+            input.EmbeddedArrowLateralDeviationMeters = 0f;
+            _lastInputInQuiverEntrance[idx] = input.IsInWornQuiverEntrance;
+            _lastInputHandPosition[idx] = input.Position;
+
+            int pullingId = _pullingArrowId[idx];
+            if (pullingId > 0)
+            {
+                bool shouldCancelByState =
+                    cancelPull ||
+                    input.IsTeleportStartRequested ||
+                    !input.IsConnected ||
+                    !input.HasValidRotation ||
+                    !input.HasValidButtons;
+
+                if (shouldCancelByState)
+                {
+                    FieldArrowPullCancelReason reason = input.IsTeleportStartRequested
+                        ? FieldArrowPullCancelReason.TeleportStarted
+                        : FieldArrowPullCancelReason.SafetyLockStarted;
+                    _fieldManager.CancelEmbeddedPull(pullingId, reason, out _);
+                    _pullingArrowId[idx] = 0;
+
+                    // 외부 cancelPull 요청 시에도 WeaponExecutionSession이 H23 새 누름 대기로 확실히 전환되도록 초과값 기록
+                    if (cancelPull)
+                    {
+                        input.EmbeddedArrowLateralDeviationMeters =
+                            _recoveryConfig.PullLateralCancelDistanceMeters + 0.05f;
+                    }
+
+                    return;
+                }
+
+                if (_fieldManager.UpdateEmbeddedPull(pullingId, input.Position, out FieldArrowPullUpdateResult pullResult))
+                {
+                    switch (pullResult.Status)
+                    {
+                        case FieldArrowPullStatus.InProgress:
+                            input.EmbeddedArrowLateralDeviationMeters = pullResult.OffAxisDeviationMeters;
+                            break;
+
+                        case FieldArrowPullStatus.Completed:
+                            input.IsEmbeddedArrowPullCompleted = true;
+                            input.EmbeddedArrowLateralDeviationMeters = 0f;
+                            _pullingArrowId[idx] = 0;
+                            _heldArrowId[idx] = pullResult.ArrowId;
+                            if (_activeById.TryGetValue(pullResult.ArrowId, out RangeArrowInstance recovered))
+                            {
+                                recovered.Ticket.End();
+                                recovered.Visual?.ResetVisual();
+                                recovered.StartPoseBlendFromCurrent(pullResult.AlignDurationSeconds);
+                            }
+
+                            break;
+
+                        case FieldArrowPullStatus.CancelledRequiresFreshPress:
+                            input.EmbeddedArrowLateralDeviationMeters = Mathf.Max(
+                                pullResult.OffAxisDeviationMeters,
+                                _recoveryConfig.PullLateralCancelDistanceMeters + 0.05f);
+                            _pullingArrowId[idx] = 0;
+                            break;
+
+                        case FieldArrowPullStatus.NotGrabbed:
+                        default:
+                            _pullingArrowId[idx] = 0;
+                            break;
+                    }
+                }
+                else
+                {
+                    _pullingArrowId[idx] = 0;
+                }
+
+                return;
+            }
+
+            // 빈손 후보 조회 (이미 이 손이 화살을 들고 있거나 후보 목록이 없으면 생략)
+            if (candidates == null || _heldArrowId[idx] > 0)
+            {
+                return;
+            }
+
+            if (!input.IsConnected || (!input.HasValidPosition && !input.HasEstimatedPosition))
+            {
+                return;
+            }
+
+            int count = _fieldManager.GetGrabCandidates(input.Position, _grabCandidateBuffer);
+            for (int i = 0; i < count; i++)
+            {
+                FieldArrowGrabCandidate cand = _grabCandidateBuffer[i];
+                GrabCandidateKind kind = cand.State == FieldArrowState.Embedded
+                    ? GrabCandidateKind.EmbeddedArrow
+                    : GrabCandidateKind.DroppedArrow;
+
+                // 화살대 최근접점을 CenterPosition으로 넘겨 8cm 반경 및 양손 1mm 타이브레이커와 정확히 정합시킨다.
+                candidates.Add(new GrabCandidate(kind, cand.ArrowId, cand.ClosestShaftPoint, isWithinRange: true));
+            }
+        }
+
+        /// <summary>
+        /// <see cref="WeaponControllerBehaviour.StepFrame"/> 호출 직후 호출한다.
+        /// 발사·뽑기 시작/취소·화살 꺼내기·양손 2발 동시 보유·걸기/되찾기·낙하·화살통 반환·
+        /// 위치/정렬 갱신·조준 보조(§4.3)를 같은 프레임에 일괄 반영한다.
+        /// </summary>
+        public void Apply(in WeaponFrameOutput frame)
+        {
+            if (_isDisposed)
+            {
+                return;
+            }
+
+            float poseDt = _useManualStep ? 0.0125f : Time.deltaTime;
+
+            // 1) 같은 프레임 실제 발사 (§1.4 #5, §3.7)
+            if (frame.Shot.HasShot)
+            {
+                HandleShotFired(in frame);
+            }
+
+            // 2) 뽑기 상태 종료·취소 동기화 (H13 놓기 / H23 안전잠금·텔레포트)
+            SyncPullCancellation(HandSide.Left, in frame.LeftHand);
+            SyncPullCancellation(HandSide.Right, in frame.RightHand);
+
+            // 3) 시위 걸림 해제 (H18 되찾기 또는 조준 취소·막힘·활 놓기 낙하)
+            SyncNockedReleaseOrRetrieve(in frame);
+
+            // 4) 손 보유 화살 해제 (H9 화살통 반환 또는 H10/잠금해제 낙하)
+            SyncHeldArrowRelease(HandSide.Left, in frame.LeftHand, in frame.Events);
+            SyncHeldArrowRelease(HandSide.Right, in frame.RightHand, in frame.Events);
+
+            // 5) 새 쥐기 적용 (화살통 꺼내기, 떨어진 화살 즉시 회수, 박힌 화살 뽑기 시작)
+            ProcessGrabEvent(HandSide.Left, frame.Events.LeftGrabbedKind, frame.Events.LeftGrabbedTargetId, in frame.LeftHand);
+            ProcessGrabEvent(HandSide.Right, frame.Events.RightGrabbedKind, frame.Events.RightGrabbedTargetId, in frame.RightHand);
+
+            // 6) 화살 걸기(H11) 또는 걸쇠 무기 장전(F2) 동기화
+            SyncNockArrow(in frame);
+
+            // 7) 보유·걸림 화살 시각 위치·회전·벽 막힘 표시 갱신 (가상 손/가상 활 자세 기준)
+            UpdateHeldArrowPose(HandSide.Left, in frame.LeftHand, poseDt);
+            UpdateHeldArrowPose(HandSide.Right, in frame.RightHand, poseDt);
+            UpdateNockedArrowPose(in frame.Weapon, poseDt);
+
+            // 8) 조준 보조 갱신 (§4.3, B3, B4)
+            ArrowAimAssistOptions assistOptions = ReadAssistOptions();
+            float assistArrowMassKg = ResolveAssistArrowMassKg(in frame.Weapon);
+            _aimAssistVisual.UpdateAssist(
+                in frame.Weapon,
+                assistOptions,
+                _flightConfig,
+                assistArrowMassKg,
+                ignoredColliders: null);
+        }
+
+        /// <summary>
+        /// 수동 스텝 모드(PlayMode 테스트)에서 비행 중인 모든 화살과 60발·페이드 매니저를
+        /// 지정한 <paramref name="deltaTime"/>만큼 동시에 진행한다.
+        /// </summary>
+        public void StepSimulation(float deltaTime)
+        {
+            if (_isDisposed || deltaTime < 0f)
+            {
+                return;
+            }
+
+            _stepScratch.Clear();
+            foreach (KeyValuePair<int, RangeArrowInstance> kvp in _activeById)
+            {
+                RangeArrowInstance inst = kvp.Value;
+                if (inst != null && inst.FlightController != null && inst.FlightController.IsFlying)
+                {
+                    _stepScratch.Add(inst);
+                }
+            }
+
+            for (int i = 0; i < _stepScratch.Count; i++)
+            {
+                _stepScratch[i].FlightController.StepFlight(deltaTime);
+            }
+
+            _stepScratch.Clear();
+            _fieldManager.Tick(deltaTime);
+        }
+
+        /// <summary>
+        /// 테스트용 실제 발사 경로: <see cref="ArrowShotResult"/>를 실제 풀 화살·비행·착탄·득점·60발 파이프라인으로 발사한다.
+        /// </summary>
+        public int FireArrowForTest(in ArrowShotResult shot, bool? overrideHasAssist = null)
+        {
+            ArrowLaunchParams launchParams = new ArrowLaunchParams(
+                shot.TipPosition,
+                shot.Direction,
+                shot.InitialSpeedMetersPerSecond,
+                shot.ArrowMassKg > 0f ? shot.ArrowMassKg : ArrowBallisticsConstants.DefaultArrowMassKg);
+            return FireArrowForTest(launchParams, overrideHasAssist);
+        }
+
+        /// <summary>
+        /// 테스트용 실제 발사 경로: <see cref="ArrowLaunchParams"/>를 실제 풀 화살·비행·착탄·득점·60발 파이프라인으로 발사한다.
+        /// </summary>
+        public int FireArrowForTest(ArrowLaunchParams launchParams, bool? overrideHasAssist = null)
+        {
+            if (_isDisposed)
+            {
+                return 0;
+            }
+
+            RangeArrowInstance instance = AcquireArrowInstance();
+            bool hasAssist = overrideHasAssist ?? (_settings != null && _settings.HasAssist);
+            return LaunchInstanceInternal(instance, launchParams, hasAssist, existingTrackedId: 0);
+        }
+
+        /// <summary>
+        /// 테스트용 떨어진 현장 화살 배치 헬퍼 (오늬 루트 위치·회전).
+        /// </summary>
+        public int SpawnDroppedArrowForTest(
+            Vector3 rootPosition,
+            Quaternion rootRotation,
+            Vector3 initialVelocity = default,
+            bool enableDropPhysics = false)
+        {
+            if (_isDisposed)
+            {
+                return 0;
+            }
+
+            RangeArrowInstance instance = AcquireArrowInstance();
+            instance.FlightController.ApplyExternalRootPose(rootPosition, rootRotation);
+            int id = _fieldManager.RegisterDroppedArrow(
+                instance.FlightController,
+                instance.VisualRoot,
+                initialVelocity,
+                enableDropPhysics);
+
+            if (_fieldManager.TryGetArrowSnapshot(id, out _))
+            {
+                BindActiveId(instance, id);
+            }
+            else
+            {
+                // 구역 밖 낙하 등으로 즉시 제거된 경우 풀로 반환
+                ReturnArrowInstanceToPool(instance);
+            }
+
+            return id;
+        }
+
+        /// <summary>
+        /// 테스트용 박힌 현장 화살 배치 헬퍼 (오늬 루트 위치·회전·박힘 깊이).
+        /// </summary>
+        public int SpawnEmbeddedArrowForTest(
+            Vector3 rootPosition,
+            Quaternion rootRotation,
+            float embedDepthMeters = 0.12f)
+        {
+            if (_isDisposed)
+            {
+                return 0;
+            }
+
+            RangeArrowInstance instance = AcquireArrowInstance();
+            instance.FlightController.ApplyExternalRootPose(rootPosition, rootRotation);
+            int id = _fieldManager.RegisterPreEmbeddedArrow(
+                instance.FlightController,
+                embedDepthMeters,
+                instance.VisualRoot);
+            BindActiveId(instance, id);
+            return id;
+        }
+
+        public int GetHeldArrowId(HandSide side) => _heldArrowId[(int)side];
+
+        public int GetPullingArrowId(HandSide side) => _pullingArrowId[(int)side];
+
+        public bool TryGetArrowInstance(
+            int arrowId,
+            out Transform visualRoot,
+            out ArrowFlightController flightController,
+            out ArrowVisual visual)
+        {
+            if (_activeById.TryGetValue(arrowId, out RangeArrowInstance inst))
+            {
+                visualRoot = inst.VisualRoot;
+                flightController = inst.FlightController;
+                visual = inst.Visual;
+                return true;
+            }
+
+            visualRoot = null;
+            flightController = null;
+            visual = null;
+            return false;
+        }
+
+        public void Dispose()
+        {
+            if (_isDisposed)
+            {
+                return;
+            }
+
+            _isDisposed = true;
+
+            if (_fieldManager != null)
+            {
+                _fieldManager.OnArrowFadeUpdated -= HandleArrowFadeUpdated;
+                _fieldManager.OnArrowRemoved -= HandleArrowRemoved;
+            }
+
+            for (int i = 0; i < _allInstances.Count; i++)
+            {
+                _allInstances[i].DestroyInstance();
+            }
+
+            _allInstances.Clear();
+            _availablePool.Clear();
+            _activeById.Clear();
+            _instanceByController.Clear();
+
+            _aimAssistVisual.Dispose();
+            _surfaceBinder.Dispose();
+
+            if (_ownsImpactEffectInstance && _impactEffect != null)
+            {
+                UnityEngine.Object.Destroy(_impactEffect.gameObject);
+            }
+
+            if (_hostObject != null)
+            {
+                UnityEngine.Object.Destroy(_hostObject);
+            }
+
+            if (_ownsFlightConfig && _flightConfig != null)
+            {
+                UnityEngine.Object.Destroy(_flightConfig);
+            }
+
+            if (_ownsRecoveryConfig && _recoveryConfig != null)
+            {
+                UnityEngine.Object.Destroy(_recoveryConfig);
+            }
+        }
+
+        private void HandleShotFired(in WeaponFrameOutput frame)
+        {
+            ArrowShotResult shot = frame.Shot;
+            ArrowLaunchParams launchParams = new ArrowLaunchParams(
+                shot.TipPosition,
+                shot.Direction,
+                shot.InitialSpeedMetersPerSecond,
+                shot.ArrowMassKg > 0f ? shot.ArrowMassKg : ArrowBallisticsConstants.DefaultArrowMassKg);
+
+            bool hasAssist = _settings != null && _settings.HasAssist;
+
+            int trackedId = _nockedArrowId;
+            RangeArrowInstance instance = null;
+
+            if (trackedId > 0 && _activeById.TryGetValue(trackedId, out RangeArrowInstance nockedInst))
+            {
+                instance = nockedInst;
+                _nockedArrowId = 0;
+            }
+            else
+            {
+                HandSide stringHand = frame.Weapon.StringHand;
+                int strIdx = (int)stringHand;
+                if (_heldArrowId[strIdx] > 0 && _activeById.TryGetValue(_heldArrowId[strIdx], out RangeArrowInstance heldInst))
+                {
+                    trackedId = _heldArrowId[strIdx];
+                    instance = heldInst;
+                    _heldArrowId[strIdx] = 0;
+                }
+            }
+
+            if (instance == null)
+            {
+                trackedId = 0;
+                instance = AcquireArrowInstance();
+            }
+
+            if (_heldArrowId[0] == trackedId)
+            {
+                _heldArrowId[0] = 0;
+            }
+
+            if (_heldArrowId[1] == trackedId)
+            {
+                _heldArrowId[1] = 0;
+            }
+
+            LaunchInstanceInternal(instance, launchParams, hasAssist, trackedId);
+        }
+
+        private int LaunchInstanceInternal(
+            RangeArrowInstance instance,
+            ArrowLaunchParams launchParams,
+            bool hasAssist,
+            int existingTrackedId)
+        {
+            instance.ClearPoseBlend();
+            instance.Visual?.SetBlocked(false);
+            instance.Visual?.SetOpacity(1f);
+
+            // 득점 티켓은 발사 순간의 촉 위치와 조준 보조 활성 여부로 발급한다 (§5.3, C2, C3).
+            _scoreSession?.Launch(instance.Ticket, launchParams.TipWorldPosition, hasAssist);
+
+            int launchedId;
+            if (existingTrackedId > 0 &&
+                _fieldManager.LaunchTrackedArrow(existingTrackedId, launchParams, _flightConfig))
+            {
+                launchedId = existingTrackedId;
+            }
+            else
+            {
+                if (existingTrackedId > 0)
+                {
+                    _activeById.Remove(existingTrackedId);
+                }
+
+                launchedId = _fieldManager.RegisterLaunchedArrow(
+                    instance.FlightController,
+                    launchParams,
+                    _flightConfig);
+                BindActiveId(instance, launchedId);
+            }
+
+            OnArrowLaunched?.Invoke(launchedId, launchParams);
+            return launchedId;
+        }
+
+        private void SyncPullCancellation(HandSide side, in HandVisualState hand)
+        {
+            int idx = (int)side;
+            int pullingId = _pullingArrowId[idx];
+            if (pullingId <= 0)
+            {
+                return;
+            }
+
+            if (hand.State == HandState.HoldingEmbeddedArrow)
+            {
+                return;
+            }
+
+            FieldArrowPullCancelReason reason;
+            if (hand.State == HandState.Empty)
+            {
+                reason = FieldArrowPullCancelReason.ReleasedBeforeComplete;
+            }
+            else if (hand.IsLocked)
+            {
+                reason = FieldArrowPullCancelReason.SafetyLockStarted;
+            }
+            else if (hand.State == HandState.WaitingForNewPress)
+            {
+                reason = FieldArrowPullCancelReason.TeleportStarted;
+            }
+            else
+            {
+                reason = FieldArrowPullCancelReason.ExternalCancel;
+            }
+
+            _fieldManager.CancelEmbeddedPull(pullingId, reason, out _);
+            _pullingArrowId[idx] = 0;
+        }
+
+        private void SyncNockedReleaseOrRetrieve(in WeaponFrameOutput frame)
+        {
+            if (_nockedArrowId <= 0 || frame.Weapon.HasArrowNocked)
+            {
+                return;
+            }
+
+            int arrowId = _nockedArrowId;
+            _nockedArrowId = 0;
+
+            if (_activeById.TryGetValue(arrowId, out RangeArrowInstance inst))
+            {
+                inst.ClearPoseBlend();
+                inst.Visual?.SetBlocked(false);
+            }
+
+            if (frame.Events.HasArrowRetrieved)
+            {
+                HandSide holder = ResolveRetrievedArrowHand(in frame);
+                int holderIdx = (int)holder;
+                _fieldManager.TransitionToHeld(arrowId);
+                _heldArrowId[holderIdx] = arrowId;
+                return;
+            }
+
+            // 조준 취소·벽 막힘·활 먼저 놓기·잠금 중 놓기 -> 속도 0 낙하
+            _fieldManager.DropTrackedArrow(arrowId, frame.Events.ArrowDropVelocity, enableDropPhysics: true);
+        }
+
+        private void SyncHeldArrowRelease(HandSide side, in HandVisualState hand, in WeaponActionEvent events)
+        {
+            int idx = (int)side;
+            int heldId = _heldArrowId[idx];
+            if (heldId <= 0)
+            {
+                return;
+            }
+
+            // 여전히 손에 들었거나 시위 걸림/당김 상태라면 유지 (걸기 전환은 SyncNockArrow가 처리)
+            if (hand.State == HandState.HoldingArrow ||
+                hand.State == HandState.ArrowNocked ||
+                hand.State == HandState.Drawing)
+            {
+                return;
+            }
+
+            // F2 걸쇠 무기에서 손이 화살을 올리고 빈손이 되었으나 아직 HasArrowNocked인 경우는 SyncNockArrow에 위임
+            if (events.HasArrowNocked)
+            {
+                return;
+            }
+
+            _heldArrowId[idx] = 0;
+
+            if (_activeById.TryGetValue(heldId, out RangeArrowInstance inst))
+            {
+                inst.ClearPoseBlend();
+                inst.Visual?.SetBlocked(false);
+            }
+
+            bool storedInQuiver = events.HasStoredArrowInQuiver &&
+                                  (!events.HasDroppedArrow || _lastInputInQuiverEntrance[idx]);
+
+            if (storedInQuiver)
+            {
+                _fieldManager.ReturnToQuiver(heldId);
+                return;
+            }
+
+            if (inst != null)
+            {
+                inst.FlightController.ApplyExternalRootPose(hand.VirtualPosition, hand.VirtualRotation);
+            }
+
+            _fieldManager.DropTrackedArrow(heldId, events.ArrowDropVelocity, enableDropPhysics: true);
+        }
+
+        private void ProcessGrabEvent(
+            HandSide side,
+            GrabCandidateKind kind,
+            int targetId,
+            in HandVisualState hand)
+        {
+            int idx = (int)side;
+
+            switch (kind)
+            {
+                case GrabCandidateKind.WornQuiverArrow:
+                {
+                    if (hand.State != HandState.HoldingArrow)
+                    {
+                        return;
+                    }
+
+                    RangeArrowInstance inst = AcquireArrowInstance();
+                    inst.FlightController.ApplyExternalRootPose(hand.VirtualPosition, hand.VirtualRotation);
+                    int arrowId = _fieldManager.RegisterHeldArrow(inst.FlightController, inst.VisualRoot);
+                    BindActiveId(inst, arrowId);
+                    _heldArrowId[idx] = arrowId;
+                    break;
+                }
+
+                case GrabCandidateKind.DroppedArrow:
+                {
+                    if (hand.State != HandState.HoldingArrow)
+                    {
+                        return;
+                    }
+
+                    if (_fieldManager.TryBeginGrab(targetId, hand.VirtualPosition, out FieldArrowGrabResult grabResult) &&
+                        grabResult.Outcome == FieldArrowGrabOutcome.RecoveredImmediately)
+                    {
+                        _heldArrowId[idx] = grabResult.ArrowId;
+                        if (_activeById.TryGetValue(grabResult.ArrowId, out RangeArrowInstance inst))
+                        {
+                            inst.Ticket.End();
+                            inst.Visual?.ResetVisual();
+                            inst.StartPoseBlendFromCurrent(DefaultHandAlignSeconds);
+                        }
+                    }
+
+                    break;
+                }
+
+                case GrabCandidateKind.EmbeddedArrow:
+                {
+                    if (hand.State != HandState.HoldingEmbeddedArrow)
+                    {
+                        return;
+                    }
+
+                    Vector3 grabPos = _lastInputHandPosition[idx];
+                    if (_fieldManager.TryBeginGrab(targetId, grabPos, out FieldArrowGrabResult grabResult) &&
+                        grabResult.Outcome == FieldArrowGrabOutcome.StartedPullOut)
+                    {
+                        _pullingArrowId[idx] = grabResult.ArrowId;
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        private void SyncNockArrow(in WeaponFrameOutput frame)
+        {
+            if (!frame.Weapon.HasArrowNocked)
+            {
+                return;
+            }
+
+            if (_nockedArrowId > 0)
+            {
+                return;
+            }
+
+            int candidateId = 0;
+            HandSide stringHand = frame.Weapon.StringHand;
+            int strIdx = (int)stringHand;
+            int otherIdx = strIdx == 0 ? 1 : 0;
+
+            if (_heldArrowId[strIdx] > 0)
+            {
+                candidateId = _heldArrowId[strIdx];
+                _heldArrowId[strIdx] = 0;
+            }
+            else if (_heldArrowId[otherIdx] > 0)
+            {
+                HandVisualState otherHand = otherIdx == 0 ? frame.LeftHand : frame.RightHand;
+                if (otherHand.State != HandState.HoldingArrow)
+                {
+                    candidateId = _heldArrowId[otherIdx];
+                    _heldArrowId[otherIdx] = 0;
+                }
+            }
+
+            if (candidateId > 0)
+            {
+                _fieldManager.TransitionToNocked(candidateId);
+                _nockedArrowId = candidateId;
+            }
+            else
+            {
+                // F2 걸쇠 무기 외부 로드 등 사전 보유 화살 없이 직접 장전된 경우 풀에서 1발 생성
+                RangeArrowInstance inst = AcquireArrowInstance();
+                Quaternion nockRot = ComputeNockedArrowRotation(in frame.Weapon);
+                inst.FlightController.ApplyExternalRootPose(frame.Weapon.NockPosition, nockRot);
+                int newId = _fieldManager.RegisterNockedArrow(inst.FlightController, inst.VisualRoot);
+                BindActiveId(inst, newId);
+                _nockedArrowId = newId;
+            }
+
+            if (_activeById.TryGetValue(_nockedArrowId, out RangeArrowInstance nockedInstance))
+            {
+                nockedInstance.StartPoseBlendFromCurrent(DefaultHandAlignSeconds);
+                if (frame.Events.HasArrowNocked)
+                {
+                    nockedInstance.Visual?.PlayNockFlash();
+                }
+            }
+        }
+
+        private void UpdateHeldArrowPose(HandSide side, in HandVisualState hand, float deltaTime)
+        {
+            int idx = (int)side;
+            int heldId = _heldArrowId[idx];
+            if (heldId <= 0 || !_activeById.TryGetValue(heldId, out RangeArrowInstance inst))
+            {
+                return;
+            }
+
+            inst.Visual?.SetBlocked(false);
+            inst.ApplyTargetPose(hand.VirtualPosition, hand.VirtualRotation, deltaTime);
+        }
+
+        private void UpdateNockedArrowPose(in WeaponVisualPose weapon, float deltaTime)
+        {
+            if (_nockedArrowId <= 0 || !weapon.HasArrowNocked)
+            {
+                return;
+            }
+
+            if (!_activeById.TryGetValue(_nockedArrowId, out RangeArrowInstance inst))
+            {
+                return;
+            }
+
+            Quaternion rotation = ComputeNockedArrowRotation(in weapon);
+            inst.ApplyTargetPose(weapon.NockPosition, rotation, deltaTime);
+
+            // §6.9: 막힘과 안전 잠금이 겹치면 잠금 표시만 보인다.
+            bool showBlocked = weapon.IsWallBlocked && !weapon.IsSafetyLocked;
+            inst.Visual?.SetBlocked(showBlocked);
+        }
+
+        private void HandleArrowImpact(RangeArrowInstance instance, ArrowImpactInfo impact)
+        {
+            if (_isDisposed || instance == null)
+            {
+                return;
+            }
+
+            // 1) 재질별 착탄 파편 재생 (§6.9)
+            if (_impactEffect != null)
+            {
+                RangeSurfaceKind artKind = RangeSurfaceBinder.MapToRangeSurfaceKind(impact.SurfaceKind);
+                if (impact.Outcome == ArrowImpactOutcome.Penetrate)
+                {
+                    _impactEffect.PlayPierce(artKind, impact.HitPoint, impact.ExitPoint, impact.IncomingDirection);
+                }
+                else
+                {
+                    ImpactResult artResult = RangeSurfaceBinder.MapToImpactResult(impact.Outcome);
+                    _impactEffect.Play(artKind, artResult, impact.HitPoint, impact.HitNormal, impact.IncomingDirection);
+                }
+            }
+
+            // 2) 박힌 직후 0.3초 떨림 재생 (§6.9)
+            if (impact.Outcome == ArrowImpactOutcome.Embed)
+            {
+                instance.Visual?.PlayImpactTremor();
+            }
+
+            // 3) 점수판 기록 (§5.2, §5.3, N5, N6, C1~C3)
+            RecordScoreIfApplicable(instance, in impact);
+
+            OnArrowImpacted?.Invoke(instance.ArrowId, impact);
+        }
+
+        private void RecordScoreIfApplicable(RangeArrowInstance instance, in ArrowImpactInfo impact)
+        {
+            if (_scoreSession == null || instance.Ticket == null)
+            {
+                return;
+            }
+
+            // 다른 물체나 표적에서 튕긴 이력이 있으면 티켓에 반사 표시 (§5.3, N6)
+            if (impact.HasRicochetedPreviously || impact.Outcome == ArrowImpactOutcome.Ricochet)
+            {
+                instance.Ticket.Rebound();
+            }
+
+            if (!_surfaceBinder.TryGetTargetIndex(impact.HitCollider, out int targetIndex))
+            {
+                return;
+            }
+
+            if (_range == null ||
+                targetIndex < 0 ||
+                targetIndex >= _range.TargetCount ||
+                targetIndex >= RangeLayout.Targets.Count)
+            {
+                return;
+            }
+
+            Transform faceTransform = _range.GetTargetFace(targetIndex);
+            if (faceTransform == null)
+            {
+                return;
+            }
+
+            // §5.2: 과녁 앞면(+Z = 사선 쪽)에 닿은 경우에만 기록. 옆면·뒷면은 제외.
+            Vector3 faceNormal = faceTransform.forward.normalized;
+            Vector3 hitNormal = impact.HitNormal.sqrMagnitude >= ArrowBallisticsConstants.MinValidVectorSqrMagnitude
+                ? impact.HitNormal.normalized
+                : Vector3.zero;
+            if (Vector3.Dot(hitNormal, faceNormal) < TargetFrontFaceNormalDotThreshold)
+            {
+                return;
+            }
+
+            ImpactKind scoreImpactKind;
+            switch (impact.Outcome)
+            {
+                case ArrowImpactOutcome.Embed:
+                    scoreImpactKind = ImpactKind.Stuck;
+                    break;
+                case ArrowImpactOutcome.Ricochet:
+                    scoreImpactKind = ImpactKind.Rebounded;
+                    break;
+                case ArrowImpactOutcome.Drop:
+                    scoreImpactKind = ImpactKind.Dropped;
+                    break;
+                default:
+                    return;
+            }
+
+            // faceTransform은 +Z가 사선 쪽이므로 +X는 플레이어 기준 왼쪽이다.
+            // 점수판 확대 표적은 플레이어 기준 오른쪽이 +X이므로 X 부호를 반전한다.
+            Vector3 localContact = faceTransform.InverseTransformPoint(impact.HitPoint);
+            Vector2 faceOffset = new Vector2(-localContact.x, localContact.y);
+            TargetFace targetFace = new TargetFace(RangeLayout.Targets[targetIndex].DistanceMeters);
+
+            _scoreSession.TryRecord(instance.Ticket, targetFace, impact.HitPoint, faceOffset, scoreImpactKind);
+        }
+
+        private void HandleArrowFadeUpdated(FieldArrowFadeUpdate update)
+        {
+            if (_activeById.TryGetValue(update.ArrowId, out RangeArrowInstance inst))
+            {
+                inst.Visual?.SetOpacity(update.NormalizedAlpha);
+            }
+        }
+
+        private void HandleArrowRemoved(FieldArrowRemovalInfo info)
+        {
+            if (_heldArrowId[0] == info.ArrowId)
+            {
+                _heldArrowId[0] = 0;
+            }
+
+            if (_heldArrowId[1] == info.ArrowId)
+            {
+                _heldArrowId[1] = 0;
+            }
+
+            if (_pullingArrowId[0] == info.ArrowId)
+            {
+                _pullingArrowId[0] = 0;
+            }
+
+            if (_pullingArrowId[1] == info.ArrowId)
+            {
+                _pullingArrowId[1] = 0;
+            }
+
+            if (_nockedArrowId == info.ArrowId)
+            {
+                _nockedArrowId = 0;
+            }
+
+            RangeArrowInstance inst = null;
+            if (_activeById.TryGetValue(info.ArrowId, out RangeArrowInstance byId))
+            {
+                inst = byId;
+                _activeById.Remove(info.ArrowId);
+            }
+            else if (info.FlightController != null &&
+                     _instanceByController.TryGetValue(info.FlightController, out RangeArrowInstance byCtrl))
+            {
+                inst = byCtrl;
+            }
+
+            if (inst != null)
+            {
+                ReturnArrowInstanceToPool(inst);
+            }
+        }
+
+        private RangeArrowInstance AcquireArrowInstance()
+        {
+            RangeArrowInstance instance;
+            if (_availablePool.Count > 0)
+            {
+                instance = _availablePool.Pop();
+            }
+            else
+            {
+                instance = new RangeArrowInstance(
+                    _arrowPrefab,
+                    _poolRoot,
+                    _flightConfig,
+                    _useManualStep,
+                    ++_nextPoolSerial,
+                    HandleArrowImpact);
+                _allInstances.Add(instance);
+                _instanceByController[instance.FlightController] = instance;
+            }
+
+            instance.ActivateForUse();
+            return instance;
+        }
+
+        private void ReturnArrowInstanceToPool(RangeArrowInstance instance)
+        {
+            if (instance == null || !instance.IsInUse)
+            {
+                return;
+            }
+
+            instance.ReleaseToPool();
+            _availablePool.Push(instance);
+        }
+
+        private void BindActiveId(RangeArrowInstance instance, int arrowId)
+        {
+            if (instance.ArrowId > 0 && instance.ArrowId != arrowId)
+            {
+                _activeById.Remove(instance.ArrowId);
+            }
+
+            instance.ArrowId = arrowId;
+            _activeById[arrowId] = instance;
+        }
+
+        private ArrowAimAssistOptions ReadAssistOptions()
+        {
+            if (_settings == null)
+            {
+                return ArrowAimAssistOptions.AllDisabled;
+            }
+
+            return new ArrowAimAssistOptions(
+                isReticleEnabled: _settings[RangeOption.Reticle] != 0,
+                isTrajectoryEnabled: _settings[RangeOption.Trajectory] != 0,
+                isImpactMarkerEnabled: _settings[RangeOption.Impact] != 0);
+        }
+
+        private HandSide ResolveRetrievedArrowHand(in WeaponFrameOutput frame)
+        {
+            if (frame.LeftHand.State == HandState.HoldingArrow && _heldArrowId[0] == 0)
+            {
+                return HandSide.Left;
+            }
+
+            if (frame.RightHand.State == HandState.HoldingArrow && _heldArrowId[1] == 0)
+            {
+                return HandSide.Right;
+            }
+
+            return frame.Weapon.StringHand;
+        }
+
+        private static float ResolveAssistArrowMassKg(in WeaponVisualPose weapon)
+        {
+            if (weapon.PredictedEnergyJoules > 1e-4f && weapon.PredictedSpeedMetersPerSecond > 0.1f)
+            {
+                float derivedMass = (2f * weapon.PredictedEnergyJoules) /
+                    (weapon.PredictedSpeedMetersPerSecond * weapon.PredictedSpeedMetersPerSecond);
+                if (derivedMass > 0.001f &&
+                    Mathf.Abs(derivedMass - ArrowBallisticsConstants.DefaultArrowMassKg) > 0.001f)
+                {
+                    return derivedMass;
+                }
+            }
+
+            return ArrowBallisticsConstants.DefaultArrowMassKg;
+        }
+
+        private static Quaternion ComputeNockedArrowRotation(in WeaponVisualPose weapon)
+        {
+            Vector3 forward = weapon.ArrowDirection.sqrMagnitude >= ArrowBallisticsConstants.MinValidVectorSqrMagnitude
+                ? weapon.ArrowDirection.normalized
+                : Vector3.forward;
+            Vector3 up = weapon.BowRotation * Vector3.up;
+            if (Vector3.Cross(forward, up).sqrMagnitude <= 1e-6f)
+            {
+                up = weapon.BowRotation * Vector3.right;
+            }
+
+            return Quaternion.LookRotation(forward, up);
+        }
+    }
+}
