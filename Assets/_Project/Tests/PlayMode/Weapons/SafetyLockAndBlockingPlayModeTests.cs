@@ -8,6 +8,64 @@ namespace BowSimulator.Tests.PlayMode.Weapons
 {
     public sealed class SafetyLockAndBlockingPlayModeTests
     {
+        [Test]
+        public void S6_OnlyTheLoadedShaftTouchesTheObstacleDuringRotation()
+        {
+            var profile = WeaponProfile.CreateDefaultLongbow();
+            var obstacle = new GameObject("Shaft obstacle");
+            try
+            {
+                var origin = new Vector3(37f, 20f, 11f);
+                var target = Quaternion.Euler(0f, 32f, 0f);
+                var pose = BowAlignmentSolver.BuildSnapshot(origin, target, 0.35f, 0.35f, 0.55f,
+                    NockSide.Left, true, profile, false, false);
+                obstacle.transform.position = pose.ArrowTipPosition - pose.ArrowDirection * 0.12f;
+                obstacle.AddComponent<SphereCollider>().radius = 0.01f;
+                Physics.SyncTransforms();
+                var query = new PhysicsWeaponObstacleQuery();
+                var empty = query.ResolveBowRotation(origin, target, Quaternion.identity, 0.35f, NockSide.None, profile);
+                var loaded = query.ResolveBowRotation(origin, target, Quaternion.identity, 0.35f, NockSide.Left, profile);
+                Assert.Less(Quaternion.Angle(target, empty), 0.1f);
+                Assert.Greater(Quaternion.Angle(target, loaded), 0.5f);
+                Assert.Greater(Quaternion.Angle(loaded, Quaternion.identity), 1f);
+            }
+            finally
+            {
+                Object.Destroy(obstacle);
+                Object.Destroy(profile);
+            }
+        }
+
+        [Test]
+        public void S6_TipMustClearTwoCentimetersAfterBlockingAtOne()
+        {
+            var config = BowInteractionConfig.CreateDefault();
+            var obstacle = new GameObject("Tip obstacle");
+            try
+            {
+                var query = new PhysicsWeaponObstacleQuery();
+                var tracker = new WallBlockTracker();
+                var origin = new Vector3(50f, 20f, 11f);
+                var tip = origin + Vector3.forward * 0.5f;
+                obstacle.AddComponent<BoxCollider>().size = new Vector3(0.1f, 0.1f, 0.002f);
+                bool Check(float gap)
+                {
+                    obstacle.transform.position = tip + Vector3.forward * (gap + 0.001f);
+                    Physics.SyncTransforms();
+                    return tracker.Update(true, origin, origin, origin, origin, origin, tip, Vector3.forward, query, config);
+                }
+                Assert.IsFalse(Check(0.015f));
+                Assert.IsTrue(Check(0.009f));
+                Assert.IsTrue(Check(0.015f));
+                Assert.IsFalse(Check(0.021f));
+            }
+            finally
+            {
+                Object.Destroy(obstacle);
+                Object.Destroy(config);
+            }
+        }
+
         [UnityTest]
         public IEnumerator S1_S2_S3_S4_S5_S9_SafetyLockAndCheekOcclusion_EndToEndInPlayMode()
         {
