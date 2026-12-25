@@ -140,6 +140,7 @@ namespace BowSimulator.Weapons
         }
 
         public IFrameMotion Motion { get; set; }
+        public bool IsHandPaused(HandSide side) => _safetyLockController.IsHandLocked(side);
 
         private void AdvanceRig(ref WeaponFrameInput input, bool isPaused)
         {
