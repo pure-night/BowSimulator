@@ -707,7 +707,7 @@ namespace BowSimulator.Weapons
                         _isStringAligned = false;
                         _requiresRetrieveRearmAfterBlend = true;
                         _retrieveArmed = false;
-                        _alignmentSolver.StartAlignmentBlend(_config.AlignmentBlendSeconds);
+                        _alignmentSolver.BeginReturnToWrist(_config.AlignmentBlendSeconds, targetDraw);
                         targetRot = bowHandRot;
                         targetDraw = BowAlignmentSolver.ComputeNockedTargetDrawDistance(
                             bowHandPos,

@@ -64,6 +64,14 @@ namespace BowSimulator.Weapons
             _isBlendingRotation = true;
         }
 
+        public void BeginReturnToWrist(float durationSeconds, float reachableDraw)
+        {
+            StartAlignmentBlend(durationSeconds);
+            // A forward sweep cannot retain tension from the previous frame beyond
+            // the wrist angle limit. Blend from the last reachable point instead.
+            _drawBlendStart = Mathf.Min(_drawBlendStart, reachableDraw);
+        }
+
         public void StartFullPoseRecoveryBlend(float durationSeconds)
         {
             if (!_hasVisibleState || durationSeconds <= 1e-6f)
