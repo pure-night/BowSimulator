@@ -442,6 +442,7 @@ namespace BowSimulator.Flight.Recovery
             }
 
             DetachExistingRecords(controller, resolvedRoot);
+            if (controller != null) controller.ResetToIdle();
 
             long releaseSeq = ++_nextReleaseSequence;
             FieldArrowRecord record = CreateRecord(controller, resolvedRoot, FieldArrowState.Dropped, releaseSeq);
@@ -1025,6 +1026,7 @@ namespace BowSimulator.Flight.Recovery
             }
 
             DetachExistingRecords(controller, resolvedRoot);
+            if (controller != null) controller.ResetToIdle();
 
             long releaseSeq = ++_nextReleaseSequence;
             FieldArrowRecord record = CreateRecord(controller, resolvedRoot, FieldArrowState.Embedded, releaseSeq);

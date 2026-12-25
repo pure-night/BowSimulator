@@ -454,6 +454,7 @@ namespace BowSimulator.Flight
                 // 한 5ms 간격에서 최대 4회까지만 충돌 처리하고, 남은 시간은 다음 간격으로 넘긴다 (§4.2.2)
                 if (collisionsInThisStep >= ArrowBallisticsConstants.MaxCollisionsPerStep)
                 {
+                    _accumulator += remainingDt;
                     break;
                 }
             }
