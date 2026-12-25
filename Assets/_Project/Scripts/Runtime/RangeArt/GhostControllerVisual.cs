@@ -18,6 +18,7 @@ namespace BowSimulator.RangeArt
 
         private float _visibility;
         private bool _isVisible;
+        private bool _hasFrameAlpha;
 
         public bool IsVisible => _isVisible;
 
@@ -30,7 +31,24 @@ namespace BowSimulator.RangeArt
         /// <summary>0.1초에 걸쳐 나타나거나 사라집니다.</summary>
         public void SetVisible(bool isVisible)
         {
+            _hasFrameAlpha = false;
             _isVisible = isVisible;
+        }
+
+        public void ApplyFrame(bool isVisible, float alpha)
+        {
+            _hasFrameAlpha = true;
+            _isVisible = isVisible;
+            if (_visibility == alpha) return;
+            _visibility = Mathf.Clamp01(alpha);
+            Refresh();
+        }
+
+        private void OnDisable()
+        {
+            _visibility = 0f;
+            SetVisible(false);
+            if (_renderer) _renderer.enabled = false;
         }
 
         /// <summary>설정 메뉴의 컨트롤러 투명도(20~80%)입니다.</summary>
@@ -47,6 +65,7 @@ namespace BowSimulator.RangeArt
 
         private void LateUpdate()
         {
+            if (_hasFrameAlpha) return;
             float target = _isVisible ? 1f : 0f;
             if (_visibility == target)
             {

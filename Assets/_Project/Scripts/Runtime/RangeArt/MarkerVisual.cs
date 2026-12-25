@@ -67,6 +67,13 @@ namespace BowSimulator.RangeArt
             Refresh();
         }
 
+        private void OnDisable()
+        {
+            _progress = 0f;
+            _isOccupied = false;
+            SetVisible(false);
+        }
+
         private void LateUpdate()
         {
             if (!_isVisible)

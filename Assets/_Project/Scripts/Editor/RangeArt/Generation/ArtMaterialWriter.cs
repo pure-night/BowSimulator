@@ -118,7 +118,9 @@ namespace BowSimulator.RangeArt.Generation
 
         private static void SetUpHologram(Material material, int stencilBit)
         {
-            material.SetColor("_BaseColor", HologramColor);
+            Color color = HologramColor;
+            if (stencilBit == 2) color.a = 0.45f;
+            material.SetColor("_BaseColor", color);
             material.SetFloat("_StencilBit", stencilBit);
         }
 

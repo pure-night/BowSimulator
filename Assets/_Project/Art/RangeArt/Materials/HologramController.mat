@@ -29,6 +29,6 @@ Material:
     - _RimPower: 2.5
     - _StencilBit: 2
     m_Colors:
-    - _BaseColor: {r: 0.749, g: 0.937, b: 1, a: 0.25}
+    - _BaseColor: {r: 0.749, g: 0.937, b: 1, a: 0.45}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

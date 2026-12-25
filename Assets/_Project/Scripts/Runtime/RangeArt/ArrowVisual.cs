@@ -106,11 +106,12 @@ namespace BowSimulator.RangeArt
         private void Awake()
         {
             ArtTint.Apply(_blockedStripes, _blockedColor);
-            _blockedStripes.enabled = false;
+            _blockedStripes.enabled = _isBlocked;
         }
 
         private void OnDisable()
         {
+            SetBlocked(false);
             _tremorTime = -1f;
             _tremorPivot.localRotation = Quaternion.identity;
         }

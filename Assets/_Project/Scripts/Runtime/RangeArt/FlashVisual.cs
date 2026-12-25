@@ -28,7 +28,7 @@ namespace BowSimulator.RangeArt
 
         private void Awake()
         {
-            _renderer.enabled = false;
+            _renderer.enabled = _remaining > 0f;
         }
 
         private void OnDisable()

@@ -52,7 +52,7 @@ namespace BowSimulator.VR
                 _ => hand.IsShowingFistPose ? HandPose.Fist : HandPose.Open
             });
             _ghost.transform.SetPositionAndRotation(hand.ActualPosition, hand.ActualRotation);
-            _ghost.SetVisible(hand.IsGhostControllerVisible);
+            _ghost.ApplyFrame(hand.IsGhostControllerVisible, hand.GhostControllerAlpha);
             _return.SetVisible(hand.RequiresRealignment);
             if (hand.RequiresRealignment)
             {
