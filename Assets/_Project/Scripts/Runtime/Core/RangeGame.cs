@@ -73,11 +73,18 @@ namespace BowSimulator.Core
         public RangeArrows Arrows => _arrows;
         public RangeGear Gear => _gear;
         public bool IsSettingsOpen => _menu != null && _menu.IsOpen;
+        public Transform MenuAnchor => _menu.Anchor;
+        public BodySlots Slots => _slots;
+        public void BindPreferences(RangePreferences preferences)
+        {
+            if (_menu != null) throw new System.InvalidOperationException("Bind before Start");
+            _preferences = preferences;
+        }
 
         private void Start()
         {
             ArtViewer.Set(_eyes);
-            _preferences = new RangePreferences();
+            _preferences ??= new RangePreferences();
             _weapon.Initialize(_longbow, _interaction, obstacleQuery: new PhysicsWeaponObstacleQuery(SceneryMask));
             _travel = new RangeTravel(_origin, _movement, RangeLayout.WalkMin, RangeLayout.WalkMax, SceneryMask);
             _travel.OnPrepare += Prepare;

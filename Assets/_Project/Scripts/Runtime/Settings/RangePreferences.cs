@@ -37,6 +37,7 @@ namespace BowSimulator.Settings
             for (int i = 0; i < Options.Length; i++)
             {
                 var rule = Options[i];
+                if (prefix == null) continue;
                 string saved = PlayerPrefs.GetString(prefix + rule.key, "");
                 _values[i] = rule.initial;
                 if (!decimal.TryParse(saved, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var n)
@@ -54,9 +55,12 @@ namespace BowSimulator.Settings
             if (_values[i] == value) return true;
             _values[i] = value;
             var rule = Options[i];
-            PlayerPrefs.SetString(_prefix + rule.key,
-                ((decimal)value / rule.scale).ToString(CultureInfo.InvariantCulture));
-            _saveAt = Math.Min(_saveAt, Time.realtimeSinceStartupAsDouble + 0.75);
+            if (_prefix != null)
+            {
+                PlayerPrefs.SetString(_prefix + rule.key,
+                    ((decimal)value / rule.scale).ToString(CultureInfo.InvariantCulture));
+                _saveAt = Math.Min(_saveAt, Time.realtimeSinceStartupAsDouble + 0.75);
+            }
             OnChanged?.Invoke(option);
             return true;
         }
