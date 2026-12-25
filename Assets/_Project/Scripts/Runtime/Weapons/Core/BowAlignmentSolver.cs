@@ -221,10 +221,7 @@ namespace BowSimulator.Weapons
                 }
                 else
                 {
-                    float u = Mathf.Clamp01(_rotBlendElapsed / _rotBlendDuration);
-                    float t = u * u * (3f - 2f * u);
-                    visibleBowRot = NormalizeQuaternion(Quaternion.Slerp(_rotBlendStart, normalizedTargetRot, t));
-                    visibleDrawDist = Mathf.Lerp(_drawBlendStart, clampedTargetDraw, t);
+                    ApplyCurrentAlignment(ref visibleBowRot, ref visibleDrawDist);
                 }
             }
 
@@ -244,6 +241,16 @@ namespace BowSimulator.Weapons
                 profile,
                 _isBlendingRotation,
                 _isBlendingPosition);
+        }
+
+        // Both samples refer to the same instant. Only EvaluateFrame advances time.
+        public void ApplyCurrentAlignment(ref Quaternion rotation, ref float draw)
+        {
+            if (!_isBlendingRotation || !_hasVisibleState || _rotBlendDuration <= 0f) return;
+            float u = Mathf.Clamp01(_rotBlendElapsed / _rotBlendDuration);
+            float t = u * u * (3f - 2f * u);
+            rotation = NormalizeQuaternion(Quaternion.Slerp(_rotBlendStart, rotation, t));
+            draw = Mathf.Lerp(_drawBlendStart, draw, t);
         }
 
         public static BowAlignmentSnapshot BuildSnapshot(

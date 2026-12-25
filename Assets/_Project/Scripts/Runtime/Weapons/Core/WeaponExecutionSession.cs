@@ -671,11 +671,6 @@ namespace BowSimulator.Weapons
 
                     if (ratio >= BowInteractionConfig.FixedMinDrawRatio)
                     {
-                        if (_handStates[(int)stringHand] == HandState.ArrowNocked)
-                        {
-                            _handStates[(int)stringHand] = HandState.Drawing;
-                        }
-
                         _isStringAligned = true;
                         _retrieveArmed = false;
                         _alignmentSolver.StartAlignmentBlend(_config.AlignmentBlendSeconds);
@@ -709,11 +704,6 @@ namespace BowSimulator.Weapons
 
                     if (ratio < BowInteractionConfig.FixedMinDrawRatio)
                     {
-                        if (_handStates[(int)stringHand] == HandState.Drawing)
-                        {
-                            _handStates[(int)stringHand] = HandState.ArrowNocked;
-                        }
-
                         _isStringAligned = false;
                         _requiresRetrieveRearmAfterBlend = true;
                         _retrieveArmed = false;
@@ -745,9 +735,6 @@ namespace BowSimulator.Weapons
                 usesRestAxis,
                 dt,
                 _profile);
-
-            // Update loading procedure tension/latch state
-            _loadingProcedure.UpdateTensionState(unobstructedSnapshot.DrawRatio, hasStringHand);
 
             // Wall Block Step 2: Clamp virtual hand positions against obstacles
             Vector3 prevBowPos = _hasPrevVirtualHand[(int)bowHand]
@@ -795,6 +782,7 @@ namespace BowSimulator.Weapons
                 }
                 else
                 {
+                    preLimbBowRot = targetRot;
                     preLimbDraw = BowAlignmentSolver.ComputeNockedTargetDrawDistance(
                         stoppedBowPos,
                         bowHandRot,
@@ -802,13 +790,14 @@ namespace BowSimulator.Weapons
                         maxDrawMeters,
                         _profile);
                 }
+                _alignmentSolver.ApplyCurrentAlignment(ref preLimbBowRot, ref preLimbDraw);
             }
 
             // Wall Block Step 3: Clamp bow rotation against limb/arrow collisions
             Quaternion finalBowRot = _obstacleQuery.ResolveBowRotation(
                 stoppedBowPos,
                 preLimbBowRot,
-                bowHandRot,
+                _hasVisibleBowPose ? _lastVisibleBowRot : bowHandRot,
                 preLimbDraw,
                 _loadingProcedure.CurrentNockSide,
                 _profile);
@@ -824,6 +813,14 @@ namespace BowSimulator.Weapons
                 _profile,
                 unobstructedSnapshot.IsBlendingRotation,
                 unobstructedSnapshot.IsBlendingPosition);
+
+            _loadingProcedure.UpdateTensionState(finalSnapshot.DrawRatio, hasStringHand);
+            if (hasStringHand && _loadingProcedure.HasLoadedProjectile &&
+                (_handStates[(int)stringHand] == HandState.ArrowNocked || _handStates[(int)stringHand] == HandState.Drawing))
+            {
+                _handStates[(int)stringHand] = finalSnapshot.DrawRatio >= BowInteractionConfig.FixedMinDrawRatio
+                    ? HandState.Drawing : HandState.ArrowNocked;
+            }
 
             // Wall Block Step 4: Obstacle offset & tip check
             bool isBlocked = _wallBlockTracker.Update(
