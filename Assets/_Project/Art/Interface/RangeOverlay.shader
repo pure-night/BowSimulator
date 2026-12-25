@@ -4,11 +4,12 @@ Shader "BowSimulator/RangeOverlay"
     {
         [PerRendererData] _MainTex ("Texture", 2D) = "white" {}
         _Color ("Tint", Color) = (1,1,1,1)
+        [Enum(UnityEngine.Rendering.CompareFunction)] _Depth ("Depth", Float) = 8
     }
     SubShader
     {
         Tags { "Queue"="Overlay" "RenderType"="Transparent" "IgnoreProjector"="True" }
-        Cull Off ZWrite Off ZTest Always
+        Cull Off ZWrite Off ZTest [_Depth]
         Blend SrcAlpha OneMinusSrcAlpha
         Pass
         {
