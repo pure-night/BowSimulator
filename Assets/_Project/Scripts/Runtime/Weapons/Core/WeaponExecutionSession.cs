@@ -1423,7 +1423,7 @@ namespace BowSimulator.Weapons
             // 3. Projectile loading / arrow nocking (H11, §3.2, F2 load)
             if (!_safetyLockController.IsWeaponLocked
                 && !_loadingProcedure.HasLoadedProjectile
-                && _renockCooldownRemaining <= 0f
+                && _renockCooldownRemaining <= 1e-6f
                 && !anyActiveTeleportAiming
                 && TryGetBowHand(out HandSide activeBowHand))
             {

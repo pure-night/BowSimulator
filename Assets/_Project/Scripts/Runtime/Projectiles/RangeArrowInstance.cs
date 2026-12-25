@@ -58,12 +58,10 @@ namespace BowSimulator.Projectiles
             }
 
             VisualRoot = RootObject.transform;
+            RootObject.layer = LayerMask.NameToLayer("Ignore Raycast");
 
             // §4.2.4: 비행 중인 다른 화살은 현장/보유 화살을 통과해야 한다.
-            if (RootObject.GetComponent<ArrowFlightIgnoreMarker>() == null)
-            {
-                RootObject.AddComponent<ArrowFlightIgnoreMarker>();
-            }
+            var ignore = RootObject.GetComponent<ArrowFlightIgnoreMarker>();
 
             // 낙하 굴림용 기본 Rigidbody 및 얇은 화살대 충돌체(오늬 0 -> 촉 +0.9m)를 보장한다.
             DropRigidbody = RootObject.GetComponent<Rigidbody>();
@@ -86,6 +84,8 @@ namespace BowSimulator.Projectiles
                 shaftCollider.center = new Vector3(0f, 0f, ArrowVisual.LengthMeters * 0.5f);
             }
 
+            if (ignore == null) RootObject.AddComponent<ArrowFlightIgnoreMarker>();
+            else ignore.RefreshRegistration();
             FlightController = RootObject.GetComponent<ArrowFlightController>();
             if (FlightController == null)
             {
