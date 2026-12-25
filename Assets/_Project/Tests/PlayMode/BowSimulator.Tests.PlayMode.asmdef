@@ -8,6 +8,7 @@
     "Unity.XR.Management",
     "Unity.XR.OpenXR",
     "Unity.XR.CoreUtils",
+    "UnityEngine.UI",
     "Unity.XR.Interaction.Toolkit",
     "Unity.InputSystem"
   ],
