@@ -1,8 +1,12 @@
 {
-    "name": "BowSimulator.Runtime",
-    "rootNamespace": "BowSimulator",
-    "references": [
-        "Unity.InputSystem"
-    ],
-    "includePlatforms": []
+  "name": "BowSimulator.Runtime",
+  "rootNamespace": "BowSimulator",
+  "references": [
+    "Unity.InputSystem",
+    "Unity.XR.Management",
+    "Unity.XR.OpenXR",
+    "Unity.XR.CoreUtils",
+    "Unity.XR.Interaction.Toolkit"
+  ],
+  "includePlatforms": []
 }
