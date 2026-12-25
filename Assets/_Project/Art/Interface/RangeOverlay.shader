@@ -32,6 +32,7 @@ Shader "BowSimulator/RangeOverlay"
                 UNITY_VERTEX_OUTPUT_STEREO
             };
             sampler2D _MainTex;
+            float4 _MainTex_ST;
             float4 _TextureSampleAdd;
             float4 _Color;
             Varyings Vert(InputData v)
@@ -42,7 +43,7 @@ Shader "BowSimulator/RangeOverlay"
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
                 o.position = UnityObjectToClipPos(v.vertex);
                 o.color = v.color * _Color;
-                o.uv = v.uv;
+                o.uv = TRANSFORM_TEX(v.uv, _MainTex);
                 return o;
             }
             half4 Frag(Varyings i) : SV_Target
