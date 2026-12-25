@@ -61,6 +61,10 @@ namespace BowSimulator.Flight
         public event Action<ArrowFlightEndInfo> OnFlightEnded;
 
         public ArrowFlightConfig FlightConfig => _flightConfig;
+        public Transform VisualRoot => _visualRoot != null ? _visualRoot : transform;
+        public Transform TipPoint => _tipPoint;
+        public Vector3 TipLocalOffset => _tipLocalOffset;
+        public Rigidbody DropRigidbody => _dropRigidbody;
         public ArrowFlightState State => _simulation.State;
         public bool IsFlying => _simulation.IsFlying;
         public Vector3 CurrentTipPosition => _simulation.CurrentTipPosition;
@@ -165,6 +169,12 @@ namespace BowSimulator.Flight
 
             if (_dropRigidbody != null)
             {
+                if (!_dropRigidbody.isKinematic)
+                {
+                    _dropRigidbody.linearVelocity = Vector3.zero;
+                    _dropRigidbody.angularVelocity = Vector3.zero;
+                }
+
                 _dropRigidbody.isKinematic = true;
                 _dropRigidbody.useGravity = false;
             }
@@ -218,6 +228,84 @@ namespace BowSimulator.Flight
 
             if (_dropRigidbody != null)
             {
+                if (!_dropRigidbody.isKinematic)
+                {
+                    _dropRigidbody.linearVelocity = Vector3.zero;
+                    _dropRigidbody.angularVelocity = Vector3.zero;
+                }
+
+                _dropRigidbody.isKinematic = true;
+                _dropRigidbody.useGravity = false;
+            }
+        }
+
+        /// <summary>
+        /// 화살 오늬(루트)와 촉의 월드 좌표를 반환한다.
+        /// 기본 규약은 오늬가 루트, 진행 축 +Z, 길이 0.9m이다.
+        /// </summary>
+        public void GetShaftSegmentWorld(
+            float defaultArrowLengthMeters,
+            out Vector3 nockWorldPosition,
+            out Vector3 tipWorldPosition)
+        {
+            Transform root = VisualRoot;
+            nockWorldPosition = root.position;
+
+            if (_tipPoint != null)
+            {
+                Vector3 tipPos = _tipPoint.position;
+                if ((tipPos - nockWorldPosition).sqrMagnitude >= ArrowBallisticsConstants.MinValidVectorSqrMagnitude)
+                {
+                    tipWorldPosition = tipPos;
+                    return;
+                }
+            }
+
+            if (_tipLocalOffset.sqrMagnitude >= ArrowBallisticsConstants.MinValidVectorSqrMagnitude)
+            {
+                tipWorldPosition = root.TransformPoint(_tipLocalOffset);
+                return;
+            }
+
+            float length = Mathf.Max(0.01f, defaultArrowLengthMeters);
+            tipWorldPosition = nockWorldPosition + (root.forward * length);
+        }
+
+        /// <summary>
+        /// 외부 회수/뽑기 컨트롤러가 시각 루트의 월드 자세를 직접 반영할 때 사용한다.
+        /// </summary>
+        public void ApplyExternalRootPose(Vector3 rootWorldPosition, Quaternion rootWorldRotation)
+        {
+            Transform root = VisualRoot;
+            root.SetPositionAndRotation(rootWorldPosition, rootWorldRotation);
+        }
+
+        /// <summary>
+        /// 낙하용 Rigidbody의 물리 활성화 여부를 외부에서 제어한다.
+        /// </summary>
+        public void SetDropPhysicsActive(bool isActive, Vector3 linearVelocity = default)
+        {
+            EnsureInitialized();
+            if (_dropRigidbody == null)
+            {
+                return;
+            }
+
+            if (isActive)
+            {
+                _dropRigidbody.isKinematic = false;
+                _dropRigidbody.useGravity = true;
+                _dropRigidbody.linearVelocity = linearVelocity;
+                _dropRigidbody.angularVelocity = Vector3.zero;
+            }
+            else
+            {
+                if (!_dropRigidbody.isKinematic)
+                {
+                    _dropRigidbody.linearVelocity = Vector3.zero;
+                    _dropRigidbody.angularVelocity = Vector3.zero;
+                }
+
                 _dropRigidbody.isKinematic = true;
                 _dropRigidbody.useGravity = false;
             }
