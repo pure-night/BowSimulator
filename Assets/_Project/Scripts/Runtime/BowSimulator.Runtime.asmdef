@@ -1,0 +1,8 @@
+{
+    "name": "BowSimulator.Runtime",
+    "rootNamespace": "BowSimulator",
+    "references": [
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": []
+}

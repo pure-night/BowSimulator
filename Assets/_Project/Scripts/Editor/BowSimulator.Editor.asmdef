@@ -1,0 +1,10 @@
+{
+    "name": "BowSimulator.Editor",
+    "rootNamespace": "BowSimulator.Editor",
+    "references": [
+        "BowSimulator.Runtime"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ]
+}
