@@ -1,10 +1,17 @@
 {
-    "name": "BowSimulator.Editor",
-    "rootNamespace": "BowSimulator.Editor",
-    "references": [
-        "BowSimulator.Runtime"
-    ],
-    "includePlatforms": [
-        "Editor"
-    ]
+  "name": "BowSimulator.Editor",
+  "rootNamespace": "BowSimulator.Editor",
+  "references": [
+    "BowSimulator.Runtime",
+    "Unity.XR.Management",
+    "Unity.XR.OpenXR",
+    "Unity.XR.CoreUtils",
+    "Unity.XR.Interaction.Toolkit",
+    "Unity.XR.Management.Editor",
+    "Unity.XR.OpenXR.Editor",
+    "Unity.InputSystem"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ]
 }
