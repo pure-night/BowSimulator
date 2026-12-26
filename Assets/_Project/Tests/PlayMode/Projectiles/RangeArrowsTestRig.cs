@@ -233,6 +233,24 @@ namespace BowSimulator.Tests.PlayMode.Projectiles
                     new Vector3(34f, 1.0f, 72f),
                     RangeSurfaceKind.Soil,
                     0f);
+
+                // 5m 표적 뒤 흙 언덕 (§5.1: 앞면 Z=6.5, 폭 2.4m, 높이 2.2m)
+                CreateSurfaceBox(
+                    "Target5mBerm",
+                    rangeGo.transform,
+                    new Vector3(RangeLayout.Targets[0].FaceCenter.x, 1.1f, 7.5f),
+                    new Vector3(2.4f, 2.2f, 2.0f),
+                    RangeSurfaceKind.Soil,
+                    0f);
+
+                // 50m 표적 뒤 사격장 전체 폭 흙 언덕 (§5.1: 앞면 Z=52, 전체 폭 34m, 높이 5.0m)
+                CreateSurfaceBox(
+                    "BackstopBerm50m",
+                    rangeGo.transform,
+                    new Vector3(-1f, 2.5f, 53.0f),
+                    new Vector3(34.0f, 5.0f, 2.0f),
+                    RangeSurfaceKind.Soil,
+                    0f);
             }
 
             RangeVisual rangeVisual = rangeGo.AddComponent<RangeVisual>();
