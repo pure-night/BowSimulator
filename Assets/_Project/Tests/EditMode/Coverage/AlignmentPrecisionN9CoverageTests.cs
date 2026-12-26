@@ -153,12 +153,29 @@ namespace BowSimulator.Tests.EditMode.Coverage
                             prevGripDistToTarget = curDist;
                         }
 
-                        // Frame 8 (0.1000s): blend completes, converges within 1mm of actual hands
+                        // Frame 8 (0.1000s): blend completes, converges within 1mm of target aligned pose
+                        // (§3.4: when opposite 9cm offsets at 100% draw exceed personal max draw, nock clamps along the grip-to-string line at max draw).
                         WeaponFrameOutput completed = fullBlendHarness.StepByRole(HandSide.Left, bowIn, strIn, dt80);
                         Assert.IsFalse(completed.Weapon.IsRecoveringPose, "Expected 0.1s recovery blend to finish at frame 8 (0.10s).");
                         Assert.IsFalse(completed.Events.HasArrowRetrieved);
                         Assert.LessOrEqual(Vector3.Distance(completed.Weapon.GripPosition, bowIn.Position), 0.001f);
-                        Assert.LessOrEqual(Vector3.Distance(completed.Weapon.NockPosition, strIn.Position), 0.001f);
+
+                        float maxDrawMeters = cm * 0.01f;
+                        float actualTwoHandDraw = BowAlignmentSolver.ComputeTwoHandDrawDistance(
+                            bowIn.Position,
+                            strIn.Position,
+                            fullBlendHarness.Profile);
+                        if (actualTwoHandDraw <= maxDrawMeters + 1e-5f)
+                        {
+                            Assert.LessOrEqual(Vector3.Distance(completed.Weapon.NockPosition, strIn.Position), 0.001f);
+                        }
+                        else
+                        {
+                            Assert.AreEqual(maxDrawMeters, completed.Weapon.DrawDistanceMeters, 0.001f);
+                            float maxGripToNock = fullBlendHarness.Profile.GetLocalDrawnNockPosition(maxDrawMeters).magnitude;
+                            Vector3 expectedClampedNock = bowIn.Position + (strIn.Position - bowIn.Position).normalized * maxGripToNock;
+                            Assert.LessOrEqual(Vector3.Distance(completed.Weapon.NockPosition, expectedClampedNock), 0.001f);
+                        }
                     }
                     finally
                     {
