@@ -304,10 +304,16 @@ namespace BowSimulator.Tests.PlayMode.Coverage
                 driver.Controller.Session.ResetSession();
                 driver.GrabBowAndNockArrow(HandSide.Left, NockSide.Left, origin, Quaternion.identity, out HandFrameInput bowIn, out HandFrameInput strIn);
                 strIn.Position = origin + driver.Profile.GetLocalDrawnNockPosition(0.55f);
-                for (int f = 0; f < 20; f++)
+                int settleFrames = Mathf.CeilToInt(driver.Config.AlignmentBlendSeconds / dt)
+                    + Mathf.CeilToInt(driver.Config.GhostFadeDurationSeconds / dt);
+                WeaponFrameOutput settledOut = default;
+                for (int f = 0; f < settleFrames; f++)
                 {
-                    driver.StepByRole(HandSide.Left, bowIn, strIn, dt);
+                    settledOut = driver.StepByRole(HandSide.Left, bowIn, strIn, dt);
                 }
+
+                Assert.IsFalse(settledOut.RightHand.IsGhostControllerVisible);
+                Assert.AreEqual(0f, settledOut.RightHand.GhostControllerAlpha, 1e-4f);
 
                 strIn.Position = origin + driver.Profile.GetLocalDrawnNockPosition(0.61f); // +6cm over-draw
                 for (int f = 1; f <= 8; f++)

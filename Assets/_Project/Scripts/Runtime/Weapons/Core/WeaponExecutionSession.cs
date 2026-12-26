@@ -408,12 +408,20 @@ namespace BowSimulator.Weapons
                 }
             }
 
-            // Refresh visible bow pose if nock/handoff/drop changed state during Stages 5-6
+            // Refresh visible bow pose if grab/nock/handoff/drop changed state during Stages 5-6
             hasBowInHand = TryGetBowHand(out bowHand);
             hasStringHand = TryGetStringHand(out stringHand);
-            if (hasBowInHand && !_safetyLockController.IsWeaponLocked && (events.HasArrowNocked || events.HasBowHandedOff))
+            if (hasBowInHand && !_safetyLockController.IsWeaponLocked && (events.HasArrowNocked || events.HasBowHandedOff || !_hasVisibleBowPose))
             {
-                Vector3 gPos = _trackingMonitors[(int)bowHand].ResolvedPosition;
+                Vector3 resolvedBowPos = _trackingMonitors[(int)bowHand].ResolvedPosition;
+                Vector3 prevBowPos = _hasPrevVirtualHand[(int)bowHand]
+                    ? _prevVirtualHandPositions[(int)bowHand]
+                    : resolvedBowPos;
+                Vector3 gPos = _obstacleQuery.ResolveHandPosition(
+                    bowHand,
+                    prevBowPos,
+                    resolvedBowPos,
+                    _config.HandColliderRadiusMeters);
                 Quaternion gRot = _trackingMonitors[(int)bowHand].ResolvedRotation;
                 float drawDist = 0f;
                 if (hasStringHand)
@@ -449,6 +457,10 @@ namespace BowSimulator.Weapons
                 _lastVisibleDrawDist = finalSnapshot.DrawDistanceMeters;
                 _lastVisibleNockPos = finalSnapshot.NockPosition;
                 _hasVisibleBowPose = true;
+            }
+            else if (!hasBowInHand)
+            {
+                _hasVisibleBowPose = false;
             }
 
             // Record lock state for next frame's end-of-lock edge detection

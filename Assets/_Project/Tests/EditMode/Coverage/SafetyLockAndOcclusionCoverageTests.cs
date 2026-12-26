@@ -257,11 +257,14 @@ namespace BowSimulator.Tests.EditMode.Coverage
                             : HandState.Empty;
                         Assert.AreEqual(expectedStrState, harness.Session.GetHandState(HandSide.Right));
 
-                        // Clear lock cause; Hold hand must release and re-press before re-grabbing string.
+                        // Clear lock cause and allow full tracking recovery confirm (0.1s) + recovery position blend (0.1s) (§6.3);
+                        // Hold hand must still release and re-press before re-grabbing string.
                         bowIn.IsConnected = true;
                         strIn.IsConnected = true;
                         strIn.Position = restNock;
-                        for (int f = 0; f < 10; f++)
+                        int recoveryFrames = Mathf.CeilToInt(harness.Config.TrackingRecoveryConfirmSeconds / WeaponTestHarness.DefaultDeltaTime)
+                            + Mathf.CeilToInt(harness.Config.TrackingRecoveryBlendSeconds / WeaponTestHarness.DefaultDeltaTime);
+                        for (int f = 0; f < recoveryFrames; f++)
                         {
                             harness.Step(bowIn, strIn);
                         }
