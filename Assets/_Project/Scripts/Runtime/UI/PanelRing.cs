@@ -3,8 +3,11 @@ using UnityEngine.UI;
 
 namespace BowSimulator.UI
 {
+    [RequireComponent(typeof(CanvasRenderer))]
     public sealed class PanelRing : Graphic
     {
+        public PanelRing() => useLegacyMeshGeneration = false;
+
         private float _thickness;
         private float _fill;
 

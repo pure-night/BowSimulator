@@ -26,6 +26,26 @@ namespace BowSimulator.Tests.PlayMode.UI
         }
 
         [Test]
+        public void C1_VisibleScoringBandsAndMarksHaveRenderedGeometry()
+        {
+            var scores = new ScoreSession();
+            var board = new RangeScoreboard(_parent.transform, _font, scores);
+            var ticket = new ShotTicket();
+            scores.Launch(ticket, Vector3.zero, false);
+            Assert.IsTrue(scores.TryRecord(ticket, new TargetFace(20), Vector3.forward * 20, Vector2.zero, ImpactKind.Stuck));
+            Canvas.ForceUpdateCanvases();
+            int rendered = 0;
+            foreach (var ring in _parent.GetComponentsInChildren<PanelRing>())
+            {
+                Assert.IsTrue(ring.TryGetComponent<CanvasRenderer>(out var renderer));
+                if (renderer.GetMesh() is Mesh mesh && mesh.vertexCount > 0) rendered++;
+            }
+            // Ten bands with outlines, backing, hit, hit outline, reset track.
+            Assert.That(rendered, Is.EqualTo(24));
+            board.Detach();
+        }
+
+        [Test]
         public void C3_ResetRequiresOneContinuousHandAndDoesNotAcceptLateHits()
         {
             var scores = new ScoreSession();
