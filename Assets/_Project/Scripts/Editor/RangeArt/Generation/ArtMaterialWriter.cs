@@ -86,6 +86,7 @@ namespace BowSimulator.RangeArt.Generation
         private static void SetUpLit(Material material, string baseMap, string normalMap, float smoothness)
         {
             material.SetTexture("_BaseMap", ArtTextureWriter.Load(baseMap));
+            if (material.HasProperty("_MainTex")) material.SetTexture("_MainTex", material.GetTexture("_BaseMap"));
             material.SetColor("_BaseColor", Color.white);
             material.SetFloat("_WorkflowMode", 1f);
             material.SetFloat("_Metallic", 0f);
