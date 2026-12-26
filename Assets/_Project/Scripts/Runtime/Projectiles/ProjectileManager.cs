@@ -13,13 +13,13 @@ namespace BowSimulator.Projectiles
     {
         public RangeArrows Arrows { get; }
 
-        public ProjectileManager(RangeVisual range, ArrowVisual arrow, ImpactEffectVisual impact,
+        public ProjectileManager(RangeVisual range, RangeArrowTemplate arrow, ImpactEffectVisual impact,
             ArrowFlightConfig flight, ArrowRecoveryConfig recovery, Material line, ScoreSession score,
             RangePreferences preferences, UnityPhysicsSegmentCaster caster, RangeSurfaceBinder binder,
-            Transform viewer, bool isManual, Transform parent)
+            Transform viewer, bool isManual, Transform parent, int initialArrowCount)
         {
-            Arrows = new RangeArrows(range, arrow, impact, flight, recovery, line, score, preferences,
-                caster, binder, viewer, isManual, parent);
+            Arrows = new RangeArrows(range, arrow.Visual, impact, flight, recovery, line, score, preferences,
+                caster, binder, viewer, isManual, parent, initialArrowCount, arrow);
         }
 
         public void Prepare(HandSide side, ref HandFrameInput input, List<GrabCandidate> candidates,

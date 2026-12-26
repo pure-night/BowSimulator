@@ -1,204 +1,201 @@
 using System;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using BowSimulator.Core;
-using BowSimulator.Equipment;
-using BowSimulator.Flight;
-using BowSimulator.Flight.Recovery;
-using BowSimulator.Locomotion;
-using BowSimulator.RangeArt;
-using BowSimulator.RangeArt.Generation;
-using BowSimulator.Weapons;
-using Unity.XR.CoreUtils;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
-using UnityEngine.InputSystem;
-using UnityEngine.InputSystem.XR;
-using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
-using Object = UnityEngine.Object;
 
 namespace BowSimulator.Editor
 {
     public static class RangeSceneBuilder
     {
-        private const string Root = "Assets/_Project";
-        private const string Data = Root + "/ScriptableObjects/";
-        private const string Surface = Root + "/Art/Interface/";
-        public const string ScenePath = Root + "/Scenes/ForestRange.unity";
+        private const string Data = "Assets/_Project/ScriptableObjects/";
+        public const string ScenePath = "Assets/_Project/Scenes/ForestRange.unity";
 
-        private static T DataAsset<T>(string name, Func<T> factory) where T : ScriptableObject
-        {
-            string path = Data + name + ".asset";
-            var asset = AssetDatabase.LoadAssetAtPath<T>(path);
-            if (asset) return asset;
-            asset = factory();
-            AssetDatabase.CreateAsset(asset, path);
-            return asset;
-        }
+        // 3089103의 검토된 18개 루트와 프리팹 덮어쓰기 전체. 개행 형식만 정규화한다.
+        private const string LegacyDigest = "45657d97cb5bbdf741346cc009c706d8cc754e17f499ffff8c1151216c2e53df";
 
-        private static Material MaterialAsset(string name, bool isOverlay)
-        {
-            string path = Surface + name + ".mat";
-            var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
-            if (existing) return existing;
-            var shader = AssetDatabase.LoadAssetAtPath<Shader>(Surface + "RangeOverlay.shader");
-            if (!shader || ShaderUtil.ShaderHasError(shader)) throw new InvalidOperationException("Range overlay");
-            var material = new Material(shader);
-            material.SetFloat("_Depth", (float)(isOverlay ? CompareFunction.Always : CompareFunction.LessEqual));
-            material.renderQueue = (int)(isOverlay ? RenderQueue.Overlay : RenderQueue.Transparent);
-            AssetDatabase.CreateAsset(material, path);
-            return material;
-        }
-
-        private static T Prefab<T>(string name) where T : Component
-        {
-            var source = AssetDatabase.LoadAssetAtPath<GameObject>(RangeArtPaths.Prefabs + "/" + name + ".prefab");
-            if (!source || !source.TryGetComponent<T>(out var component))
-                throw new InvalidOperationException("Missing prefab " + name);
-            return component;
-        }
-
-        private static T Place<T>(string name, string instance = null, bool isEquipment = false) where T : Component
-        {
-            var root = (GameObject)PrefabUtility.InstantiatePrefab(Prefab<T>(name).gameObject);
-            if (instance != null) root.name = instance;
-            if (isEquipment)
-                foreach (var node in root.GetComponentsInChildren<Transform>(true))
-                {
-                    node.gameObject.layer = LayerMask.NameToLayer("Ignore Raycast");
-                    PrefabUtility.RecordPrefabInstancePropertyModifications(node.gameObject);
-                }
-            PrefabUtility.RecordPrefabInstancePropertyModifications(root);
-            return root.GetComponent<T>();
-        }
-
-        private static void Set(SerializedObject target, string field, Object value)
-        {
-            var binding = target.FindProperty("_" + field);
-            if (binding == null || !value) throw new InvalidOperationException("Missing binding " + field);
-            binding.objectReferenceValue = value;
-            if (binding.objectReferenceValue != value) throw new InvalidOperationException("Type mismatch " + field);
-        }
-
-        private static InputActionProperty Head(string name, string binding) =>
-            new InputActionProperty(new InputAction(name, InputActionType.Value, "<XRHMD>/" + binding));
-
-        private static void Rig(SerializedObject target, Transform start)
-        {
-            var root = new GameObject("XR Origin");
-            root.SetActive(false);
-            root.transform.SetPositionAndRotation(start.position, start.rotation);
-            var tracking = new GameObject("Tracking space");
-            tracking.transform.SetParent(root.transform, false);
-            var head = new GameObject("Head") { tag = "MainCamera" };
-            head.transform.SetParent(tracking.transform, false);
-            head.transform.localPosition = new Vector3(0, 1.6f, 0);
-            var camera = head.AddComponent<Camera>();
-            camera.nearClipPlane = 0.035f;
-            camera.farClipPlane = 170;
-            camera.clearFlags = CameraClearFlags.Skybox;
-            camera.backgroundColor = new Color32(177,210,223,255);
-            var driver = head.AddComponent<TrackedPoseDriver>();
-            driver.trackingType = TrackedPoseDriver.TrackingType.RotationAndPosition;
-            driver.updateType = TrackedPoseDriver.UpdateType.UpdateAndBeforeRender;
-            driver.positionInput = Head("Eyes", "centerEyePosition");
-            driver.rotationInput = Head("View", "centerEyeRotation");
-            driver.trackingStateInput = Head("Tracking", "trackingState");
-            var rig = root.AddComponent<XROrigin>();
-            rig.Origin = root;
-            rig.CameraFloorOffsetObject = tracking;
-            rig.Camera = camera;
-            rig.RequestedTrackingOriginMode = XROrigin.TrackingOriginMode.Floor;
-            rig.CameraYOffset = 1.6f;
-            root.SetActive(true);
-            Set(target,"origin",root.transform);
-            Set(target,"tracking",tracking.transform);
-            Set(target,"eyes",head.transform);
-        }
-
-        private static void Lighting()
-        {
-            var sun = new GameObject("Late morning").AddComponent<Light>();
-            sun.type = LightType.Directional;
-            sun.transform.rotation = Quaternion.Euler(48, 35, 0);
-            sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.72f;
-            sun.color = new Color32(255,241,211,255);
-            sun.intensity = 1.35f;
-            RenderSettings.sun = sun;
-            RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color32(182, 207, 230, 255);
-            RenderSettings.ambientEquatorColor = new Color32(147, 159, 144, 255);
-            RenderSettings.ambientGroundColor = new Color32(103, 96, 80, 255);
-            RenderSettings.fog = true;
-            RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = new Color32(177, 205, 208, 255);
-            RenderSettings.fogStartDistance = 42;
-            RenderSettings.fogEndDistance = 145;
-        }
-
+        [MenuItem("BowSimulator/Forest Range/Create New")]
         public static void Build()
         {
-            if (EditorApplication.isPlayingOrWillChangePlaymode || AssetDatabase.LoadAssetAtPath<SceneAsset>(ScenePath))
-                throw new InvalidOperationException("Requires Edit Mode and a new scene path");
-            if (!AssetDatabase.IsValidFolder(Root + "/Scenes")) AssetDatabase.CreateFolder(Root, "Scenes");
+            RequireEditMode();
+            if (File.Exists(ScenePath) || AssetDatabase.LoadAssetAtPath<SceneAsset>(ScenePath))
+                throw new InvalidOperationException("Scene already exists");
+            WriteNew();
+            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
+            Inspect();
+        }
+
+        [MenuItem("BowSimulator/Forest Range/Migrate Legacy")]
+        public static void Migrate()
+        {
+            RequireEditMode();
+            CheckBuildIndex();
+            var text = File.ReadAllText(ScenePath).Replace("\r\n", "\n");
+            string digest;
+            using (var hash = SHA256.Create())
+                digest = BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(text)))
+                    .Replace("-", "").ToLowerInvariant();
+
+            if (digest != LegacyDigest)
+            {
+                // 알 수 없는 구성은 Inspect에서 거부한다. 이미 전환된 씬은 다시 저장하지 않는다.
+                Inspect();
+                Debug.Log("SWITCH: unchanged");
+                return;
+            }
+
+            if (SceneManager.GetSceneByPath(ScenePath).IsValid())
+                throw new InvalidOperationException("Close the legacy scene before migration");
+            var guid = AssetDatabase.AssetPathToGUID(ScenePath);
+            var catalog = DataAsset<RangePrefabCatalog>();
+            var config = DataAsset<RangeGameConfig>();
+            ValidateAssets(catalog, config);
+            var legacy = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Additive);
             var previous = SceneManager.GetActiveScene();
-            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
             try
             {
-                SceneManager.SetActiveScene(scene);
-                var game = new GameObject("Practice range");
-                var range = Place<RangeVisual>("Range");
-                var weapon = game.AddComponent<WeaponControllerBehaviour>();
-                var target = new SerializedObject(game.AddComponent<RangeGame>());
-                Rig(target, range.StartPoint);
-                Lighting();
-                Set(target,"range",range);
-                Set(target,"weapon",weapon);
-                var bow = Place<LongbowVisual>("Longbow", isEquipment: true);
-                var quiver = Place<QuiverVisual>("Quiver", isEquipment: true);
-                bow.transform.SetPositionAndRotation(range.Rack.BowSocket.position,range.Rack.BowSocket.rotation);
-                quiver.transform.SetPositionAndRotation(range.Rack.QuiverSocket.position,range.Rack.QuiverSocket.rotation);
-                PrefabUtility.RecordPrefabInstancePropertyModifications(bow.transform);
-                PrefabUtility.RecordPrefabInstancePropertyModifications(quiver.transform);
-                Set(target,"bow",bow);
-                Set(target,"quiver",quiver);
-                Set(target,"arrow",Prefab<ArrowVisual>("Arrow"));
-                Set(target,"impact",Place<ImpactEffectVisual>("ImpactEffect"));
-                Set(target,"body",Place<HologramBodyVisual>("HologramBody"));
-                Set(target,"leftGlove",Place<GloveVisual>("GloveLeft"));
-                Set(target,"rightGlove",Place<GloveVisual>("GloveRight"));
-                Set(target,"leftGhost",Place<GhostControllerVisual>("GhostControllerLeft"));
-                Set(target,"rightGhost",Place<GhostControllerVisual>("GhostControllerRight"));
-                Set(target,"leftRing",Place<MarkerVisual>("Markers/ReturnRing","Return left"));
-                Set(target,"rightRing",Place<MarkerVisual>("Markers/ReturnRing","Return right"));
-                Set(target,"leftWarning",Place<MarkerVisual>("Markers/DropWarning","Drop left"));
-                Set(target,"rightWarning",Place<MarkerVisual>("Markers/DropWarning","Drop right"));
-                Set(target,"denied",Place<MarkerVisual>("Markers/TeleportDenied"));
-                Set(target,"padlock",Place<MarkerVisual>("Markers/LockMarker"));
-                Set(target,"overlay",MaterialAsset("Panel",true));
-                Set(target,"line",MaterialAsset("Guide",false));
-                Set(target,"movement",DataAsset<MovementProfile>("Movement",ScriptableObject.CreateInstance<MovementProfile>));
-                Set(target,"equipment",DataAsset<EquipmentProfile>("Equipment",ScriptableObject.CreateInstance<EquipmentProfile>));
-                Set(target,"flight",DataAsset("Flight",ArrowFlightConfig.CreateDefault));
-                Set(target,"recovery",DataAsset("Recovery",ArrowRecoveryConfig.CreateDefault));
-                var profile = DataAsset("Longbow", WeaponProfile.CreateDefaultLongbow);
-                var config = DataAsset("Interaction", BowInteractionConfig.CreateDefault);
-                Set(target,"longbow",profile);
-                Set(target,"interaction",config);
-                var controller = new SerializedObject(weapon);
-                Set(controller,"weaponProfile",profile);
-                Set(controller,"interactionConfig",config);
-                controller.ApplyModifiedPropertiesWithoutUndo();
-                target.ApplyModifiedPropertiesWithoutUndo();
-                if (!EditorSceneManager.SaveScene(scene,ScenePath)) throw new InvalidOperationException(ScenePath);
-                EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath,true) };
-                AssetDatabase.SaveAssets();
+                if (legacy.rootCount != 18 || !SceneManager.SetActiveScene(legacy))
+                    throw new InvalidOperationException("Unexpected legacy hierarchy");
+                var sun = RenderSettings.sun;
+                var light = catalog.LateMorning;
+                var profile = config.Environment;
+                if (!sun || sun.name != "Late morning" || sun.type != light.type ||
+                    sun.transform.rotation != light.transform.rotation || sun.color != light.color ||
+                    sun.intensity != light.intensity || sun.shadows != light.shadows ||
+                    sun.shadowStrength != light.shadowStrength || sun.cullingMask != light.cullingMask ||
+                    sun.shadowBias != light.shadowBias || sun.shadowNormalBias != light.shadowNormalBias ||
+                    RenderSettings.skybox != profile.Skybox || RenderSettings.ambientMode != profile.AmbientMode ||
+                    RenderSettings.ambientIntensity != profile.AmbientIntensity ||
+                    RenderSettings.ambientSkyColor != profile.AmbientSkyColor ||
+                    RenderSettings.ambientEquatorColor != profile.AmbientEquatorColor ||
+                    RenderSettings.ambientGroundColor != profile.AmbientGroundColor ||
+                    RenderSettings.fog != profile.IsFogEnabled || RenderSettings.fogMode != profile.FogMode ||
+                    RenderSettings.fogColor != profile.FogColor ||
+                    RenderSettings.fogStartDistance != profile.FogStartDistance ||
+                    RenderSettings.fogEndDistance != profile.FogEndDistance)
+                    throw new InvalidOperationException("Legacy lighting mismatch");
+
+                bool hasRange = false;
+                foreach (var root in legacy.GetRootGameObjects())
+                    if (PrefabUtility.GetCorrespondingObjectFromSource(root) == catalog.Range.gameObject)
+                        hasRange = root.transform.position == Vector3.zero &&
+                            root.transform.rotation == Quaternion.identity && root.transform.localScale == Vector3.one;
+                if (!hasRange) throw new InvalidOperationException("Legacy Range");
             }
             finally
             {
                 SceneManager.SetActiveScene(previous);
-                EditorSceneManager.CloseScene(scene,true);
+                EditorSceneManager.CloseScene(legacy, true);
+            }
+
+            WriteNew();
+            if (guid != AssetDatabase.AssetPathToGUID(ScenePath)) throw new InvalidOperationException("Scene GUID");
+            Inspect();
+            Debug.Log("SWITCH: migrated " + guid);
+        }
+
+        [MenuItem("BowSimulator/Forest Range/Inspect")]
+        public static void Inspect()
+        {
+            RequireEditMode();
+            CheckBuildIndex();
+            var scene = SceneManager.GetSceneByPath(ScenePath);
+            bool isOpen = scene.isLoaded;
+            var previous = SceneManager.GetActiveScene();
+            if (!isOpen) scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Additive);
+            try
+            {
+                ValidateScene(scene);
+                // Unity는 태양을 지정하지 않아도 다른 씬의 방향광을 반환할 수 있다.
+                // 저장된 참조 자체를 검사해야 대체 광원과 구분할 수 있다.
+                if (!File.ReadAllText(ScenePath).Replace("\r", "").Contains("\n  m_Sun: {fileID: 0}\n"))
+                    throw new InvalidOperationException("Serialized sun reference");
+                Debug.Log("SWITCH: GameManager only, 2 assets, no children, sun null, index 0");
+            }
+            finally
+            {
+                SceneManager.SetActiveScene(previous);
+                if (!isOpen) EditorSceneManager.CloseScene(scene, true);
+            }
+        }
+
+        private static void RequireEditMode()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("Requires Edit Mode");
+            for (int i = 0; i < SceneManager.sceneCount; i++)
+                if (SceneManager.GetSceneAt(i).isDirty) throw new InvalidOperationException("Unsaved scene");
+        }
+
+        private static void CheckBuildIndex()
+        {
+            var scenes = EditorBuildSettings.scenes;
+            if (scenes.Length != 1 || !scenes[0].enabled || scenes[0].path != ScenePath ||
+                !AssetDatabase.LoadAssetAtPath<SceneAsset>(ScenePath))
+                throw new InvalidOperationException("ForestRange must be the only build scene");
+        }
+
+        private static T DataAsset<T>() where T : ScriptableObject =>
+            AssetDatabase.LoadAssetAtPath<T>(Data + typeof(T).Name + ".asset");
+
+        private static void ValidateAssets(RangePrefabCatalog catalog, RangeGameConfig config)
+        {
+            if (!catalog || !config || catalog != DataAsset<RangePrefabCatalog>() || config != DataAsset<RangeGameConfig>())
+                throw new InvalidOperationException("Invalid composition assets");
+            catalog.Validate();
+            config.Validate();
+            if (LayerMask.NameToLayer("Ignore Raycast") < 0 ||
+                catalog.Arrow.gameObject.layer != LayerMask.NameToLayer("Ignore Raycast"))
+                throw new InvalidOperationException("Ignore Raycast");
+        }
+
+        private static void ValidateScene(Scene scene)
+        {
+            if (scene.rootCount != 1)
+                throw new InvalidOperationException("Unexpected scene root count " + scene.rootCount);
+            var root = scene.GetRootGameObjects()[0];
+            if (root.name != nameof(GameManager) || !root.activeSelf || root.transform.childCount != 0 ||
+                root.transform.position != Vector3.zero || root.transform.rotation != Quaternion.identity ||
+                root.transform.localScale != Vector3.one || root.GetComponents<Component>().Length != 2 ||
+                !root.TryGetComponent<GameManager>(out var game) || !game.enabled)
+                throw new InvalidOperationException("Invalid GameManager root");
+            ValidateAssets(game.Catalog, game.Config);
+        }
+
+        private static void WriteNew()
+        {
+            var previous = SceneManager.GetActiveScene();
+            // 배치 시작 시 Unity가 제공하는 빈 미저장 씬에는 Additive 생성이 불가능하다.
+            bool isEmptyBatch = Application.isBatchMode && SceneManager.sceneCount == 1 &&
+                string.IsNullOrEmpty(previous.path) && !previous.isDirty && previous.rootCount == 0;
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,
+                isEmptyBatch ? NewSceneMode.Single : NewSceneMode.Additive);
+            try
+            {
+                if (scene != SceneManager.GetActiveScene() && !SceneManager.SetActiveScene(scene)) throw new InvalidOperationException("New scene");
+                RenderSettings.sun = null;
+                var root = new GameObject(nameof(GameManager));
+                var entry = new SerializedObject(root.AddComponent<GameManager>());
+                entry.FindProperty("_catalog").objectReferenceValue = DataAsset<RangePrefabCatalog>();
+                entry.FindProperty("_config").objectReferenceValue = DataAsset<RangeGameConfig>();
+                entry.ApplyModifiedPropertiesWithoutUndo();
+                ValidateScene(scene);
+                if (!EditorSceneManager.SaveScene(scene, ScenePath))
+                    throw new InvalidOperationException(ScenePath);
+            }
+            finally
+            {
+                if (isEmptyBatch)
+                    EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                else
+                {
+                    SceneManager.SetActiveScene(previous);
+                    EditorSceneManager.CloseScene(scene, true);
+                }
             }
         }
     }

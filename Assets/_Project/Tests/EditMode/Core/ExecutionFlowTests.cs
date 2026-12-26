@@ -39,22 +39,22 @@ namespace BowSimulator.Tests.EditMode.Core
             Assert.AreEqual("WeaponExecutionSession.TryGetStringHand", stages[afterNock]);
             Assert.AreEqual("IWeaponLoadingProcedure.get_HasLoadedProjectile", stages[afterNock + 1]);
             InOrder(Calls("WeaponExecutionSession", "AdvanceRig"), "IFrameMotion.Move", "IFrameMotion.PrepareHands");
-            InOrder(Calls("GameManager", "Prepare"), "EquipmentManager.Follow",
-                "GameManager.PrepareHand", "GameManager.PrepareHand");
-            InOrder(Calls("GameManager", "PrepareHand"), "EquipmentManager.Prepare", "ProjectileManager.Prepare");
+            InOrder(Calls("GameFlow", "Prepare"), "EquipmentManager.Follow",
+                "GameFlow.PrepareHand", "GameFlow.PrepareHand");
+            InOrder(Calls("GameFlow", "PrepareHand"), "EquipmentManager.Prepare", "ProjectileManager.Prepare");
         }
 
         [Test]
         public void FrameHasOneOrderedOutputPassAndOnlyDeviceTickReadsAndVibrates()
         {
-            var manual = Calls("GameManager", "Tick", 7);
+            var manual = Calls("GameFlow", "Tick", 7);
             InOrder(manual, "UIManager.ConsumeMenuInput", "HandBridge.ToWorld", "HandBridge.ToWorld",
                 "RangeTravel.Sample", "WeaponManager.StepFrame", "EquipmentManager.Apply", "ProjectileManager.Apply",
                 "RangeTravel.Finish", "UIManager.Present", "SaveManager.SaveIfDue");
             InOrder(Calls("UIManager", "Present"), "TeleportGuide.Draw", "HandBridge.Draw", "HandBridge.Draw",
                 "RangeScoreboard.Touch", "MarkerVisual.SetVisible", "MarkerVisual.ShowFor");
-            var device = Calls("GameManager", "Tick", 1);
-            InOrder(device, "InputManager.ReadHand", "InputManager.ReadHand", "GameManager.Tick",
+            var device = Calls("GameFlow", "Tick", 1);
+            InOrder(device, "InputManager.ReadHand", "InputManager.ReadHand", "GameFlow.Tick",
                 "InputManager.ApplyHaptics");
             InOrder(Calls("InputManager", "ApplyHaptics"), "RangeHaptics.Evaluate",
                 "InputManager.Vibrate", "InputManager.Vibrate");

@@ -15,6 +15,17 @@ namespace BowSimulator.VR
         private bool _hasStartPose;
         private bool _isDisposed;
 
+        public bool IsActive { get; private set; } = true;
+
+        public void SetActive(bool isActive)
+        {
+            if (_isDisposed || isActive == IsActive) return;
+            if (!isActive) StopHaptics();
+            IsActive = isActive;
+            _left.SetActive(isActive);
+            _right.SetActive(isActive);
+        }
+
         public Pose LeftAim => _left.LocalAim;
         public Pose RightAim => _right.LocalAim;
 
@@ -57,7 +68,7 @@ namespace BowSimulator.VR
 
         public void Vibrate(bool isLeft, float amplitude, float duration)
         {
-            if (!_isDisposed) RangeInput.Vibrate(isLeft, amplitude, duration);
+            if (!_isDisposed && IsActive) RangeInput.Vibrate(isLeft, amplitude, duration);
         }
 
         public void StopHaptics()
@@ -70,6 +81,7 @@ namespace BowSimulator.VR
         {
             if (_isDisposed) return;
             StopHaptics();
+            IsActive = false;
             _isDisposed = true;
             _left.Dispose();
             _right.Dispose();

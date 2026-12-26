@@ -14,6 +14,7 @@ namespace BowSimulator.Tests.PlayMode.Core
     public sealed class AutomaticFlowTests
     {
         private Scene _scene;
+        private Scene _previous;
         private RangeGame _game;
         private RangePreferences _preferences;
         private string _prefix;
@@ -23,11 +24,13 @@ namespace BowSimulator.Tests.PlayMode.Core
         {
             if (scene.name != "ForestRange") return;
             _scene = scene;
+            SceneManager.SetActiveScene(scene);
             foreach (var root in scene.GetRootGameObjects())
             {
                 _game = root.GetComponentInChildren<RangeGame>(true);
                 if (!_game) continue;
-                _hasEarlySession = FlowProbe.Read<object>(_game.GetComponent<WeaponControllerBehaviour>(), "_session") != null;
+                var weapon = _game.GetComponent<WeaponControllerBehaviour>();
+                _hasEarlySession = weapon && FlowProbe.Read<object>(weapon, "_session") != null;
                 _game.BindPreferences(_preferences);
                 return;
             }
@@ -36,6 +39,7 @@ namespace BowSimulator.Tests.PlayMode.Core
         [UnitySetUp]
         public IEnumerator Open()
         {
+            _previous = SceneManager.GetActiveScene();
             _prefix = "Flow." + System.Guid.NewGuid().ToString("N") + ".";
             _preferences = new RangePreferences(_prefix);
             _preferences.Set(RangeOption.DrawCentimeters, 57);
@@ -51,6 +55,7 @@ namespace BowSimulator.Tests.PlayMode.Core
         public IEnumerator Close()
         {
             SceneManager.sceneLoaded -= Configure;
+            if (_previous.isLoaded) SceneManager.SetActiveScene(_previous);
             if (_scene.IsValid() && _scene.isLoaded) yield return SceneManager.UnloadSceneAsync(_scene);
             for (int i = 0; i < RangePreferences.Count; i++)
                 PlayerPrefs.DeleteKey(_prefix + RangePreferences.Key((RangeOption)i));

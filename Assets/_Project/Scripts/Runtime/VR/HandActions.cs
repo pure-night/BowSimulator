@@ -53,6 +53,12 @@ namespace BowSimulator.VR
         private static bool ReadButton(InputAction action, bool fallback) =>
             action != null && action.controls.Count != 0 ? action.IsPressed() : fallback;
 
+        internal void SetActive(bool isActive)
+        {
+            if (isActive) _actions.Enable();
+            else _actions.Disable();
+        }
+
         public void Dispose() => _actions.Dispose();
     }
 }

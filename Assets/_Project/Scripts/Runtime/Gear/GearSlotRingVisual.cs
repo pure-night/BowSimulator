@@ -30,9 +30,10 @@ namespace BowSimulator.Gear
         public bool IsVisible => _isVisible;
         public bool IsOccupied => _isOccupied;
 
-        public GearSlotRingVisual(string name, Material lineMaterial)
+        public GearSlotRingVisual(string name, Material lineMaterial, Transform parent)
         {
             _root = new GameObject(name);
+            _root.transform.SetParent(parent, false);
             _ringLine = CreateLine(_root.transform, "Ring", lineMaterial, loop: true, CircleSegments);
             _crossLineA = CreateLine(_root.transform, "CrossA", lineMaterial, loop: false, 2);
             _crossLineB = CreateLine(_root.transform, "CrossB", lineMaterial, loop: false, 2);

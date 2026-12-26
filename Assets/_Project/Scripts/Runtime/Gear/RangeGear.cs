@@ -185,7 +185,7 @@ namespace BowSimulator.Gear
 
             for (int slot = 0; slot < SlotCount; slot++)
             {
-                _slotRings[slot] = new GearSlotRingVisual($"GearSlotRing_{slot}", lineMaterial);
+                _slotRings[slot] = new GearSlotRingVisual($"GearSlotRing_{slot}", lineMaterial, bow.transform.parent);
             }
 
             _buttonTracker = new GearRecallButtonTracker(_rack);
@@ -340,6 +340,7 @@ namespace BowSimulator.Gear
             }
 
             _isDisposed = true;
+            OnRackRecallTriggered = null;
 
             for (int i = 0; i < SlotCount; i++)
             {
