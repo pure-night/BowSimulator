@@ -1,7 +1,6 @@
 using System;
-using System.Collections.Generic;
+using BowSimulator.Tests.EditMode.Core;
 using System.Reflection;
-using System.Reflection.Emit;
 using BowSimulator.Flight;
 using BowSimulator.Flight.Recovery;
 using BowSimulator.Projectiles;
@@ -25,18 +24,12 @@ namespace BowSimulator.Tests.EditMode.Flight
                 assembly.GetType("BowSimulator.Projectiles.PoolManager", true),
                 assembly.GetType("BowSimulator.Projectiles.RangeArrowInstance", true),
                 assembly.GetType("BowSimulator.Projectiles.ArrowAimAssistVisual", true),
+                assembly.GetType("BowSimulator.Projectiles.ProjectileManager", true),
                 typeof(RangeArrows), typeof(RangeArrowTemplate), typeof(ArrowVisual), typeof(FlashVisual),
                 typeof(MarkerVisual), typeof(ImpactEffectVisual), typeof(FieldArrowManager),
                 typeof(ArrowFlightIgnoreMarker), typeof(ArrowFlightController), typeof(ArrowFlightSimulation),
                 typeof(ArrowTrajectoryPredictor), typeof(UnityPhysicsSegmentCaster), typeof(ArrowSurfaceRegistry)
             };
-
-            var codes = new Dictionary<short, OpCode>();
-            foreach (var field in typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static))
-            {
-                var code = (OpCode)field.GetValue(null);
-                codes[code.Value] = code;
-            }
 
             int preparationCalls = 0;
             int inspected = 0;
@@ -45,7 +38,7 @@ namespace BowSimulator.Tests.EditMode.Flight
             {
                 if (!(member is MethodBase method) || method.GetMethodBody() == null) continue;
                 inspected++;
-                foreach (var target in Calls(method, codes))
+                foreach (var target in MethodCalls.Read(method))
                 {
                     if (target.DeclaringType == typeof(RangeArrowTemplate) && target.Name == "PrepareVisual")
                     {
@@ -62,44 +55,6 @@ namespace BowSimulator.Tests.EditMode.Flight
 
             Assert.AreEqual(1, preparationCalls);
             TestContext.WriteLine($"Inspected {inspected} methods in {types.Length} types, lookup sites = 0");
-        }
-
-        private static IEnumerable<MethodBase> Calls(MethodBase method, Dictionary<short, OpCode> codes)
-        {
-            byte[] il = method.GetMethodBody().GetILAsByteArray();
-            int offset = 0;
-            while (offset < il.Length)
-            {
-                short key = il[offset++];
-                if (key == 0xfe) key = unchecked((short)(0xfe00 | il[offset++]));
-                switch (codes[key].OperandType)
-                {
-                    case OperandType.InlineNone:
-                        break;
-                    case OperandType.ShortInlineBrTarget:
-                    case OperandType.ShortInlineI:
-                    case OperandType.ShortInlineVar:
-                        offset++;
-                        break;
-                    case OperandType.InlineVar:
-                        offset += 2;
-                        break;
-                    case OperandType.InlineI8:
-                    case OperandType.InlineR:
-                        offset += 8;
-                        break;
-                    case OperandType.InlineSwitch:
-                        offset += 4 + 4 * BitConverter.ToInt32(il, offset);
-                        break;
-                    case OperandType.InlineMethod:
-                        yield return method.Module.ResolveMethod(BitConverter.ToInt32(il, offset));
-                        offset += 4;
-                        break;
-                    default:
-                        offset += 4;
-                        break;
-                }
-            }
         }
     }
 }
