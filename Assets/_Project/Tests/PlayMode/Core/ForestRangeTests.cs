@@ -150,12 +150,31 @@ namespace BowSimulator.Tests.PlayMode.Core
                 Assert.That(result.Shot.HasShot, Is.False);
                 Assert.That(result.Weapon.IsSafetyLocked, Is.EqualTo(phase > 0));
             }
-            for (int i = 0; i < 11; i++)
+            var rows = new (RangeOption option, int initial, int afterMinus, int afterPlus)[]
             {
+                (RangeOption.LeftGrip, 0, 0, 1),
+                (RangeOption.RightGrip, 0, 0, 1),
+                (RangeOption.MoveMode, 2, 1, 2),
+                (RangeOption.TurnMode, 0, 0, 1),
+                (RangeOption.DrawCentimeters, 55, 54, 55),
+                (RangeOption.Haptics, 50, 25, 50),
+                (RangeOption.Reticle, 0, 0, 1),
+                (RangeOption.Trajectory, 0, 0, 1),
+                (RangeOption.Impact, 0, 0, 1),
+                (RangeOption.BodyOpacity, 25, 20, 25),
+                (RangeOption.ControllerOpacity, 45, 40, 45)
+            };
+            Assert.That(rows.Length, Is.EqualTo(RangePreferences.Count));
+            for (int i = 0; i < rows.Length; i++)
+            {
+                var row = rows[i];
                 int x = i < 6 ? -427 : 10;
                 int y = 204 - i % 6 * 73;
+                Assert.That(_options[row.option], Is.EqualTo(row.initial), row.option.ToString());
                 Click(new Vector2(x + 179,y));
+                Assert.That(_options[row.option], Is.EqualTo(row.afterMinus), row.option.ToString());
                 Click(new Vector2(x + 391,y));
+                Assert.That(_options[row.option], Is.EqualTo(row.afterPlus), row.option.ToString());
             }
             Assert.That(_options[RangeOption.LeftGrip], Is.EqualTo(1));
             Assert.That(_options.HasAssist, Is.True);

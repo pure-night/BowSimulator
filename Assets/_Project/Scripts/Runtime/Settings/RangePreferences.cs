@@ -37,9 +37,9 @@ namespace BowSimulator.Settings
             for (int i = 0; i < Options.Length; i++)
             {
                 var rule = Options[i];
+                _values[i] = rule.initial;
                 if (prefix == null) continue;
                 string saved = PlayerPrefs.GetString(prefix + rule.key, "");
-                _values[i] = rule.initial;
                 if (!decimal.TryParse(saved, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var n)
                     || n < 0 || n > rule.maximum) continue;
                 decimal scaled = n * rule.scale;
