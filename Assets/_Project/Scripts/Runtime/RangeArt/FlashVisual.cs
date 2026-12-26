@@ -6,6 +6,7 @@ namespace BowSimulator.RangeArt
     [DisallowMultipleComponent]
     public sealed class FlashVisual : MonoBehaviour
     {
+        private readonly ArtTint _tint = new ArtTint();
         [SerializeField] private Renderer _renderer;
         [SerializeField] private Color _color = Color.white;
         [SerializeField, Min(0.01f)] private float _durationSeconds = 0.15f;
@@ -58,7 +59,7 @@ namespace BowSimulator.RangeArt
         {
             Color color = _color;
             color.a *= Mathf.Clamp01(_remaining / _durationSeconds);
-            ArtTint.Apply(_renderer, color);
+            _tint.Apply(_renderer, color);
         }
     }
 }

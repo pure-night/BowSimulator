@@ -4,8 +4,6 @@ namespace BowSimulator.Weapons
 {
     public sealed class NullWeaponObstacleQuery : IWeaponObstacleQuery
     {
-        public static readonly NullWeaponObstacleQuery Instance = new NullWeaponObstacleQuery();
-
         public Vector3 ResolveHandPosition(
             HandSide hand,
             Vector3 previousPosition,

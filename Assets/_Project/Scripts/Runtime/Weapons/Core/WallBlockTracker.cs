@@ -4,6 +4,7 @@ namespace BowSimulator.Weapons
 {
     public sealed class WallBlockTracker
     {
+        private NullWeaponObstacleQuery _fallback;
         private bool _isBlocked;
         private float _bowHandObstacleOffsetMeters;
         private float _stringHandObstacleOffsetMeters;
@@ -43,7 +44,7 @@ namespace BowSimulator.Weapons
             _bowHandObstacleOffsetMeters = Vector3.Distance(unobstructedGripPos, finalGripPos);
             _stringHandObstacleOffsetMeters = Vector3.Distance(unobstructedNockPos, finalNockPos);
 
-            IWeaponObstacleQuery query = obstacleQuery ?? NullWeaponObstacleQuery.Instance;
+            IWeaponObstacleQuery query = obstacleQuery ?? (_fallback ??= new NullWeaponObstacleQuery());
 
             if (!_isBlocked)
             {

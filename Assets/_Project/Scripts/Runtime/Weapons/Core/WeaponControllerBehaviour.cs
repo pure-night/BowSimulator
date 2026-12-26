@@ -37,10 +37,7 @@ namespace BowSimulator.Weapons
             GripMode? leftGripMode = null,
             GripMode? rightGripMode = null)
         {
-            if (_session != null)
-            {
-                _session.OnArrowFired -= HandleArrowFired;
-            }
+            ReleaseSession();
 
             if (weaponProfile != null)
             {
@@ -97,17 +94,18 @@ namespace BowSimulator.Weapons
             _session.SetWeaponProfile(profile);
         }
 
-        private void Awake()
+        internal void ReleaseSession()
         {
-            EnsureInitialized();
+            if (_session == null) return;
+            _session.Motion = null;
+            _session.OnArrowFired -= HandleArrowFired;
+            _session = null;
         }
 
         private void OnDestroy()
         {
-            if (_session != null)
-            {
-                _session.OnArrowFired -= HandleArrowFired;
-            }
+            ReleaseSession();
+            OnArrowFired = null;
         }
 
         private void EnsureInitialized()

@@ -1,0 +1,78 @@
+using BowSimulator.Feedback;
+using BowSimulator.Weapons;
+using UnityEngine;
+
+namespace BowSimulator.VR
+{
+    internal sealed class InputManager : IInputManager
+    {
+        private readonly RangeHaptics _haptics = new RangeHaptics();
+        private readonly Transform _eyes;
+        private readonly Transform _origin;
+        private readonly Transform _start;
+        private readonly HandActions _left;
+        private readonly HandActions _right;
+        private bool _hasStartPose;
+        private bool _isDisposed;
+
+        public Pose LeftAim => _left.LocalAim;
+        public Pose RightAim => _right.LocalAim;
+
+        public InputManager(Transform origin, Transform eyes, Transform start)
+        {
+            _origin = origin;
+            _eyes = eyes;
+            _start = start;
+            _left = new HandActions(true);
+            try { _right = new HandActions(false); }
+            catch
+            {
+                _left.Dispose();
+                throw;
+            }
+        }
+
+        public bool CanOperateHeadset() => !_isDisposed && RangeInput.CanOperateHeadset();
+
+        public void AlignOnce()
+        {
+            if (_hasStartPose) return;
+            _hasStartPose = true;
+            Vector3 forward = Vector3.ProjectOnPlane(_eyes.forward, Vector3.up);
+            if (forward.sqrMagnitude > 0.0001f)
+                _origin.RotateAround(_eyes.position, Vector3.up,
+                    Vector3.SignedAngle(forward, _start.forward, Vector3.up));
+            _origin.position += Vector3.ProjectOnPlane(_start.position - _eyes.position, Vector3.up);
+        }
+
+        public HandSample ReadHand(bool isLeft) =>
+            _isDisposed ? HandSample.Disconnected : (isLeft ? _left : _right).Read();
+
+        public void ApplyHaptics(in WeaponFrameOutput frame, double now, float dt, float gain)
+        {
+            var pulse = _haptics.Evaluate(in frame, now, dt, gain);
+            Vibrate(true, pulse.x, dt);
+            Vibrate(false, pulse.y, dt);
+        }
+
+        public void Vibrate(bool isLeft, float amplitude, float duration)
+        {
+            if (!_isDisposed) RangeInput.Vibrate(isLeft, amplitude, duration);
+        }
+
+        public void StopHaptics()
+        {
+            Vibrate(true, 0, 0);
+            Vibrate(false, 0, 0);
+        }
+
+        public void Dispose()
+        {
+            if (_isDisposed) return;
+            StopHaptics();
+            _isDisposed = true;
+            _left.Dispose();
+            _right.Dispose();
+        }
+    }
+}

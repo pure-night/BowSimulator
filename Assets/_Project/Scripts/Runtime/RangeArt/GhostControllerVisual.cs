@@ -9,6 +9,7 @@ namespace BowSimulator.RangeArt
     [DisallowMultipleComponent]
     public sealed class GhostControllerVisual : MonoBehaviour
     {
+        private readonly ArtTint _tint = new ArtTint();
         public const float MinOpacity = 0.20f;
         public const float MaxOpacity = 0.80f;
 
@@ -86,7 +87,7 @@ namespace BowSimulator.RangeArt
 
             Color color = _color;
             color.a *= _visibility;
-            ArtTint.Apply(_renderer, color);
+            _tint.Apply(_renderer, color);
         }
     }
 }

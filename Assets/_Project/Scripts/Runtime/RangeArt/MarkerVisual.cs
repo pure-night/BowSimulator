@@ -9,6 +9,7 @@ namespace BowSimulator.RangeArt
     [DisallowMultipleComponent]
     public sealed class MarkerVisual : MonoBehaviour
     {
+        private readonly ArtTint _tint = new ArtTint();
         [SerializeField] private Renderer _shape;
         [SerializeField] private Renderer _fill;
         [SerializeField] private Renderer _cross;
@@ -20,6 +21,10 @@ namespace BowSimulator.RangeArt
         private bool _isVisible;
         private bool _isOccupied;
         private float _progress;
+
+        private Transform _viewer;
+
+        internal void SetViewer(Transform viewer) => _viewer = viewer;
 
         public bool IsVisible => _isVisible;
 
@@ -96,7 +101,7 @@ namespace BowSimulator.RangeArt
                 return;
             }
 
-            Transform viewer = ArtViewer.Current;
+            Transform viewer = _viewer;
             if (viewer == null)
             {
                 return;
@@ -117,7 +122,7 @@ namespace BowSimulator.RangeArt
             Draw(_cross, _isVisible && _isOccupied, _crossColor, 1f);
         }
 
-        private static void Draw(Renderer target, bool isVisible, Color color, float fill)
+        private void Draw(Renderer target, bool isVisible, Color color, float fill)
         {
             if (target == null)
             {
@@ -127,7 +132,7 @@ namespace BowSimulator.RangeArt
             target.enabled = isVisible;
             if (isVisible)
             {
-                ArtTint.Apply(target, color, fill);
+                _tint.Apply(target, color, fill);
             }
         }
     }

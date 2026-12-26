@@ -64,7 +64,7 @@ namespace BowSimulator.Weapons
             _config = config != null ? config : BowInteractionConfig.CreateDefault();
             _loadingProcedure = loadingProcedure ?? new LongbowLoadingProcedure();
             _fireSignal = fireSignal ?? new StringReleaseFireSignal();
-            _obstacleQuery = obstacleQuery ?? NullWeaponObstacleQuery.Instance;
+            _obstacleQuery = obstacleQuery ?? new NullWeaponObstacleQuery();
             _personalDrawSettings = new PersonalDrawSettings(initialPersonalMaxDrawCm);
 
             _gripDetectors[0] = new GripInputDetector(leftGripMode);

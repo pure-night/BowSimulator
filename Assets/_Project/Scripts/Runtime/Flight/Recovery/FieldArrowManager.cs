@@ -176,8 +176,17 @@ namespace BowSimulator.Flight.Recovery
             Tick(Time.deltaTime);
         }
 
-        private void OnDestroy()
+        private void OnDestroy() => ReleaseRecords();
+
+        internal void ReleaseRecords()
         {
+            OnArrowStateChanged = null;
+            OnEmbeddedGrabStarted = null;
+            OnArrowRecovered = null;
+            OnEmbeddedPullCancelled = null;
+            OnArrowFadeStarted = null;
+            OnArrowFadeUpdated = null;
+            OnArrowRemoved = null;
             for (int i = 0; i < _records.Count; i++)
             {
                 UnsubscribeFlightEnded(_records[i]);
@@ -1510,51 +1519,5 @@ namespace BowSimulator.Flight.Recovery
         private Vector3 GetRangeBoundsMax() =>
             _recoveryConfig != null ? _recoveryConfig.RangeBoundsMax : ArrowBallisticsConstants.DefaultRangeBoundsMax;
 
-        private sealed class FieldArrowRecord
-        {
-            public readonly int ArrowId;
-            public readonly ArrowFlightController FlightController;
-            public readonly Transform VisualRoot;
-            public readonly IArrowFadeTarget FadeTarget;
-
-            public FieldArrowState State;
-            public long ReleaseSequence;
-            public float PlacedTime;
-            public bool HasPlacedOrder;
-
-            public float EmbedDepthMeters;
-            public Vector3 EmbeddedForward;
-
-            public Vector3 OriginalEmbeddedRootPosition;
-            public Quaternion OriginalEmbeddedRootRotation;
-            public Vector3 GrabStartHandPosition;
-            public Vector3 PullDirection;
-            public float RequiredPullDistanceMeters;
-            public float CurrentPullDistanceMeters;
-
-            public float FadeElapsedSeconds;
-            public float FadeAlpha;
-            public FieldArrowRemovalReason PendingRemovalReason;
-
-            public bool IsSubscribedToFlightEnded;
-            public Action<ArrowFlightEndInfo> FlightEndedHandler;
-
-            public FieldArrowRecord(
-                int arrowId,
-                ArrowFlightController flightController,
-                Transform visualRoot,
-                IArrowFadeTarget fadeTarget,
-                FieldArrowState state,
-                long releaseSequence)
-            {
-                ArrowId = arrowId;
-                FlightController = flightController;
-                VisualRoot = visualRoot;
-                FadeTarget = fadeTarget;
-                State = state;
-                ReleaseSequence = releaseSequence;
-                FadeAlpha = 1f;
-            }
-        }
     }
 }

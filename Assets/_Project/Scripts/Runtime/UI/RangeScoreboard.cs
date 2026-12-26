@@ -32,6 +32,7 @@ namespace BowSimulator.UI
         private readonly PanelRing _body;
         private float _elapsed;
         private int _touching;
+        internal Transform Root => _panel.Root;
         public Vector3 ResetPosition => _panel.Root.TransformPoint(Reset);
 
         public RangeScoreboard(Transform anchor, Font font, ScoreSession session)

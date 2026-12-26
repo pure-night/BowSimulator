@@ -6,6 +6,7 @@ namespace BowSimulator.RangeArt
     [DisallowMultipleComponent]
     public sealed class ArrowVisual : MonoBehaviour
     {
+        private readonly ArtTint _tint = new ArtTint();
         public const float LengthMeters = 0.90f;
         public const float ShaftRadiusMeters = 0.004f;
 
@@ -35,6 +36,11 @@ namespace BowSimulator.RangeArt
         public Transform Nock => _nock;
         public Transform ShaftCenter => _shaftCenter;
         public Transform Tip => _tip;
+
+        internal void SetViewer(Transform viewer)
+        {
+            if (_blockedMarker) _blockedMarker.SetViewer(viewer);
+        }
 
         public void Configure(
             Transform nock, Transform shaftCenter, Transform tip, Transform tremorPivot, Renderer model,
@@ -91,7 +97,7 @@ namespace BowSimulator.RangeArt
             }
 
             _model.sharedMaterial = _fadeMaterial;
-            ArtTint.Apply(_model, new Color(1f, 1f, 1f, value));
+            _tint.Apply(_model, new Color(1f, 1f, 1f, value));
         }
 
         /// <summary>회수하거나 재사용할 때 새 화살의 모습으로 되돌립니다.</summary>
@@ -105,7 +111,7 @@ namespace BowSimulator.RangeArt
 
         private void Awake()
         {
-            ArtTint.Apply(_blockedStripes, _blockedColor);
+            _tint.Apply(_blockedStripes, _blockedColor);
             _blockedStripes.enabled = _isBlocked;
         }
 

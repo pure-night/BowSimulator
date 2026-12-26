@@ -9,6 +9,7 @@ namespace BowSimulator.RangeArt
     [DisallowMultipleComponent]
     public sealed class HologramBodyVisual : MonoBehaviour
     {
+        private readonly ArtTint _tint = new ArtTint();
         public const float ModelEyeHeight = 1.60f;
         public const float BeltHeightRatio = 0.58f;
         public const float AxisBehindHead = 0.05f;
@@ -43,7 +44,7 @@ namespace BowSimulator.RangeArt
         public void SetOpacity(float opacity)
         {
             _color.a = Mathf.Clamp(opacity, MinOpacity, MaxOpacity);
-            ArtTint.Apply(_hologram, _color);
+            _tint.Apply(_hologram, _color);
         }
 
         private void Awake()

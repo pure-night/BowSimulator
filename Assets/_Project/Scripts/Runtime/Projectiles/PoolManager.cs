@@ -12,6 +12,7 @@ namespace BowSimulator.Projectiles
         private readonly List<RangeArrowInstance> _all = new List<RangeArrowInstance>();
         private readonly Stack<RangeArrowInstance> _available = new Stack<RangeArrowInstance>();
         private readonly Transform _root;
+        private readonly Transform _viewer;
         private readonly Transform _staging;
         private readonly RangeArrowTemplate _template;
         private readonly UnityPhysicsSegmentCaster _caster;
@@ -25,8 +26,9 @@ namespace BowSimulator.Projectiles
 
         public PoolManager(Transform parent, RangeArrowTemplate template, ArrowVisual legacyVisual,
             UnityPhysicsSegmentCaster caster, ArrowFlightConfig flight, bool isManual,
-            Action<RangeArrowInstance, ArrowImpactInfo> onImpact)
+            Action<RangeArrowInstance, ArrowImpactInfo> onImpact, Transform viewer)
         {
+            _viewer = viewer;
             _caster = caster;
             _flight = flight;
             _isManual = isManual;
@@ -67,6 +69,7 @@ namespace BowSimulator.Projectiles
             // 활성 원본도 Awake 전에 참조를 주입할 수 있도록 꺼진 부모 아래 복제한다.
             var arrow = new RangeArrowInstance(_template, _caster, _staging, _flight,
                 _isManual, _all.Count + 1, _onImpact);
+            if (arrow.Visual) arrow.Visual.SetViewer(_viewer);
             arrow.VisualRoot.SetParent(_root, false);
             _all.Add(arrow);
             return arrow;

@@ -96,6 +96,11 @@ namespace BowSimulator.UI
 
         public void Release()
         {
+            if (_curtain)
+            {
+                _curtain.gameObject.SetActive(false);
+                Object.Destroy(_curtain.gameObject);
+            }
             Object.Destroy(_dash);
             Object.Destroy(_dashed);
         }

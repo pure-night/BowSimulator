@@ -91,6 +91,27 @@ namespace BowSimulator.Projectiles
             Transform rootParent = null,
             int initialArrowCount = Core.RangeGameConfig.DefaultInitialArrowCount,
             RangeArrowTemplate template = null)
+            : this(range, arrowPrefab, impactPrefab, flight, recovery, lineMaterial, score,
+                settings, caster, null, null, useManualStep, rootParent, initialArrowCount, template)
+        {
+        }
+
+        internal RangeArrows(
+            RangeVisual range,
+            ArrowVisual arrowPrefab,
+            ImpactEffectVisual impactPrefab,
+            ArrowFlightConfig flight,
+            ArrowRecoveryConfig recovery,
+            Material lineMaterial,
+            ScoreSession score,
+            RangePreferences settings,
+            UnityPhysicsSegmentCaster caster,
+            RangeSurfaceBinder binder,
+            Transform viewer,
+            bool useManualStep = false,
+            Transform rootParent = null,
+            int initialArrowCount = Core.RangeGameConfig.DefaultInitialArrowCount,
+            RangeArrowTemplate template = null)
         {
             _range = range;
             _caster = caster ?? throw new ArgumentNullException(nameof(caster));
@@ -121,38 +142,46 @@ namespace BowSimulator.Projectiles
                 _ownsRecoveryConfig = true;
             }
 
-            _hostObject = new GameObject("RangeArrowsHost");
-            if (rootParent != null)
+            try
             {
-                _hostObject.transform.SetParent(rootParent, false);
+                _hostObject = new GameObject("RangeArrowsHost");
+                if (rootParent != null)
+                {
+                    _hostObject.transform.SetParent(rootParent, false);
+                }
+
+                _pool = new PoolManager(_hostObject.transform, template, arrowPrefab, caster,
+                    _flightConfig, useManualStep, HandleArrowImpact, viewer);
+                _pool.Prewarm(initialArrowCount);
+
+                _fieldManager = _hostObject.AddComponent<FieldArrowManager>();
+                _fieldManager.Configure(_recoveryConfig, useManualTick: useManualStep, isPooled: true);
+                _fieldManager.OnArrowFadeUpdated += HandleArrowFadeUpdated;
+                _fieldManager.OnArrowRemoved += HandleArrowRemoved;
+
+                if (impactPrefab != null)
+                {
+                    if (impactPrefab.gameObject.scene.IsValid())
+                    {
+                        _impactEffect = impactPrefab;
+                        _ownsImpactEffectInstance = false;
+                    }
+                    else
+                    {
+                        _impactEffect = UnityEngine.Object.Instantiate(impactPrefab, _hostObject.transform);
+                        _impactEffect.name = "ImpactEffectVisual";
+                        _ownsImpactEffectInstance = true;
+                    }
+                }
+
+                _surfaceBinder = binder ?? RangeSurfaceBinder.Create(range, caster.Registry);
+                _aimAssistVisual = new ArrowAimAssistVisual(_hostObject.transform, lineMaterial, caster);
             }
-
-            _pool = new PoolManager(_hostObject.transform, template, arrowPrefab, caster,
-                _flightConfig, useManualStep, HandleArrowImpact);
-            _pool.Prewarm(initialArrowCount);
-
-            _fieldManager = _hostObject.AddComponent<FieldArrowManager>();
-            _fieldManager.Configure(_recoveryConfig, useManualTick: useManualStep, isPooled: true);
-            _fieldManager.OnArrowFadeUpdated += HandleArrowFadeUpdated;
-            _fieldManager.OnArrowRemoved += HandleArrowRemoved;
-
-            if (impactPrefab != null)
+            catch
             {
-                if (impactPrefab.gameObject.scene.IsValid())
-                {
-                    _impactEffect = impactPrefab;
-                    _ownsImpactEffectInstance = false;
-                }
-                else
-                {
-                    _impactEffect = UnityEngine.Object.Instantiate(impactPrefab, _hostObject.transform);
-                    _impactEffect.name = "ImpactEffectVisual";
-                    _ownsImpactEffectInstance = true;
-                }
+                Dispose();
+                throw;
             }
-
-            _surfaceBinder = new RangeSurfaceBinder(range, caster.Registry);
-            _aimAssistVisual = new ArrowAimAssistVisual(_hostObject.transform, lineMaterial, caster);
         }
 
         /// <summary>
@@ -482,13 +511,20 @@ namespace BowSimulator.Projectiles
             {
                 _fieldManager.OnArrowFadeUpdated -= HandleArrowFadeUpdated;
                 _fieldManager.OnArrowRemoved -= HandleArrowRemoved;
+                _fieldManager.ReleaseRecords();
             }
 
-            _pool.Dispose();
+            OnArrowLaunched = null;
+            OnArrowImpacted = null;
+            _nockedArrowId = 0;
+            Array.Clear(_heldArrowId, 0, _heldArrowId.Length);
+            Array.Clear(_pullingArrowId, 0, _pullingArrowId.Length);
+            if (_hostObject) _hostObject.SetActive(false);
+            _pool?.Dispose();
             _activeById.Clear();
 
-            _aimAssistVisual.Dispose();
-            _surfaceBinder.Dispose();
+            _aimAssistVisual?.Dispose();
+            _surfaceBinder?.Dispose();
 
             if (_ownsImpactEffectInstance && _impactEffect != null)
             {

@@ -41,6 +41,12 @@ namespace BowSimulator.RangeArt
 
         public QuiverMount Mount => _mount;
 
+        internal void SetViewer(Transform viewer)
+        {
+            if (_bodyDetachRing) _bodyDetachRing.SetViewer(viewer);
+            if (_buckleDetachRing) _buckleDetachRing.SetViewer(viewer);
+        }
+
         public void Configure(
             Transform mouth, Transform bodyGrip, Transform buckle, Renderer harness,
             MarkerVisual bodyDetachRing, MarkerVisual buckleDetachRing, GameObject collisionRoot)

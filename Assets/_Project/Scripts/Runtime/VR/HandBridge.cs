@@ -22,6 +22,14 @@ namespace BowSimulator.VR
             _warning = warning;
         }
 
+        internal void SetViewer(Transform viewer)
+        {
+            if (_return) _return.SetViewer(viewer);
+            if (_warning) _warning.SetViewer(viewer);
+        }
+
+        internal void SetOpacity(float opacity) => _ghost.SetOpacity(opacity);
+
         public HandFrameInput ToWorld(in HandSample sample, Transform tracking, bool isMenuOrOverlay)
         {
             Candidates.Clear();

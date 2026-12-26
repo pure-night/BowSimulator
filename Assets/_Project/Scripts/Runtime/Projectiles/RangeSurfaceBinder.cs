@@ -26,13 +26,23 @@ namespace BowSimulator.Projectiles
 
         public int BoundColliderCount { get; private set; }
 
-        public RangeSurfaceBinder(RangeVisual range, ArrowSurfaceRegistry registry)
+        public RangeSurfaceBinder(ArrowSurfaceRegistry registry)
         {
             _registry = registry;
-            CreateMaterialPresets();
-            if (range != null)
+        }
+
+        public static RangeSurfaceBinder Create(RangeVisual range, ArrowSurfaceRegistry registry)
+        {
+            var binder = new RangeSurfaceBinder(registry);
+            try
             {
-                BindRange(range);
+                binder.BindRange(range);
+                return binder;
+            }
+            catch
+            {
+                binder.Dispose();
+                throw;
             }
         }
 
@@ -43,6 +53,9 @@ namespace BowSimulator.Projectiles
                 return;
             }
 
+            if (_materialPresets.Count != 0)
+                throw new InvalidOperationException("Range surfaces are already bound.");
+            CreateMaterialPresets();
             RangeSurface[] surfaces = range.GetComponentsInChildren<RangeSurface>(true);
             for (int i = 0; i < surfaces.Length; i++)
             {
