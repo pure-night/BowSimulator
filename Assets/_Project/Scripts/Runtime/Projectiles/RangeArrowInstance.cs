@@ -33,7 +33,8 @@ namespace BowSimulator.Projectiles
         public bool IsInUse { get; set; }
 
         public RangeArrowInstance(
-            ArrowVisual arrowPrefab,
+            RangeArrowTemplate template,
+            UnityPhysicsSegmentCaster caster,
             Transform poolParent,
             ArrowFlightConfig flightConfig,
             bool useManualStep,
@@ -44,66 +45,26 @@ namespace BowSimulator.Projectiles
             _impactHandler = HandleAnyImpact;
             Ticket = new ShotTicket();
 
-            if (arrowPrefab != null)
-            {
-                Visual = UnityEngine.Object.Instantiate(arrowPrefab, poolParent);
-                RootObject = Visual.gameObject;
-                RootObject.name = $"RangeArrow_{instanceIndex:00}";
-            }
-            else
-            {
-                RootObject = new GameObject($"RangeArrow_{instanceIndex:00}");
-                RootObject.transform.SetParent(poolParent, false);
-                Visual = null;
-            }
-
-            VisualRoot = RootObject.transform;
-            RootObject.layer = LayerMask.NameToLayer("Ignore Raycast");
-
-            // §4.2.4: 비행 중인 다른 화살은 현장/보유 화살을 통과해야 한다.
-            var ignore = RootObject.GetComponent<ArrowFlightIgnoreMarker>();
-
-            // 낙하 굴림용 기본 Rigidbody 및 얇은 화살대 충돌체(오늬 0 -> 촉 +0.9m)를 보장한다.
-            DropRigidbody = RootObject.GetComponent<Rigidbody>();
-            if (DropRigidbody == null)
-            {
-                DropRigidbody = RootObject.AddComponent<Rigidbody>();
-                DropRigidbody.mass = ArrowBallisticsConstants.DefaultArrowMassKg;
-                DropRigidbody.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
-            }
-
-            DropRigidbody.isKinematic = true;
-            DropRigidbody.useGravity = false;
-
-            if (RootObject.GetComponentInChildren<Collider>(true) == null)
-            {
-                CapsuleCollider shaftCollider = RootObject.AddComponent<CapsuleCollider>();
-                shaftCollider.direction = 2; // +Z 축
-                shaftCollider.radius = ArrowVisual.ShaftRadiusMeters;
-                shaftCollider.height = ArrowVisual.LengthMeters;
-                shaftCollider.center = new Vector3(0f, 0f, ArrowVisual.LengthMeters * 0.5f);
-            }
-
-            if (ignore == null) RootObject.AddComponent<ArrowFlightIgnoreMarker>();
-            else ignore.RefreshRegistration();
-            FlightController = RootObject.GetComponent<ArrowFlightController>();
-            if (FlightController == null)
-            {
-                FlightController = RootObject.AddComponent<ArrowFlightController>();
-            }
-
-            Transform tipTransform = Visual != null ? Visual.Tip : null;
+            var arrow = UnityEngine.Object.Instantiate(template, poolParent);
+            RootObject = arrow.gameObject;
+            RootObject.SetActive(false);
+            RootObject.name = $"RangeArrow_{instanceIndex:00}";
+            Visual = arrow.Visual;
+            VisualRoot = arrow.transform;
+            DropRigidbody = arrow.DropRigidbody;
+            FlightController = arrow.FlightController;
+            arrow.IgnoreMarker.Initialize(caster.Registry, arrow.CollisionParts);
+            FlightController.BindReferences(caster, DropRigidbody, arrow.CollisionParts, arrow.FadeTarget);
             FlightController.Configure(
                 config: flightConfig,
                 visualRoot: VisualRoot,
-                tipPoint: tipTransform,
+                tipPoint: arrow.Tip,
                 tipLocalOffset: new Vector3(0f, 0f, ArrowVisual.LengthMeters),
                 useManualStepping: useManualStep,
                 enableDynamicRigidbodyOnDrop: true,
                 autoDestroyOnOutOfBoundsOrTimeout: false);
 
             FlightController.OnAnyImpact += _impactHandler;
-            RootObject.SetActive(false);
         }
 
         public void ActivateForUse()
@@ -116,6 +77,7 @@ namespace BowSimulator.Projectiles
             FlightController.ResetToIdle();
             RootObject.SetActive(true);
             Visual?.ResetVisual();
+            FlightController.FadeTarget?.SetFadeAlpha(1f);
         }
 
         public void ReleaseToPool()
@@ -200,6 +162,7 @@ namespace BowSimulator.Projectiles
             Ticket.End();
             if (RootObject != null)
             {
+                RootObject.SetActive(false);
                 UnityEngine.Object.Destroy(RootObject);
             }
         }

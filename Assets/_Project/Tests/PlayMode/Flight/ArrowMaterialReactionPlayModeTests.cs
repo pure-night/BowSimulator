@@ -15,9 +15,13 @@ namespace BowSimulator.Tests.PlayMode.Flight
             new Dictionary<ArrowSurfaceKind, ArrowSurfaceMaterialData>();
         private ArrowFlightConfig _config;
 
+        private UnityPhysicsSegmentCaster _caster;
+
         [UnitySetUp]
         public IEnumerator SetUp()
         {
+            _caster = new UnityPhysicsSegmentCaster(
+                UnityEngine.SceneManagement.SceneManager.GetActiveScene(), new ArrowSurfaceRegistry());
             _config = ArrowFlightConfig.CreateDefault();
             _spawnedObjects.Add(_config);
 
@@ -67,6 +71,7 @@ namespace BowSimulator.Tests.PlayMode.Flight
 
             GameObject arrowObj = new GameObject("Arrow_B6");
             ArrowFlightController controller = arrowObj.AddComponent<ArrowFlightController>();
+            controller.BindReferences(_caster, arrowObj.GetComponent<Rigidbody>(), arrowObj.GetComponentsInChildren<Collider>(true));
             controller.Configure(_config, useManualStepping: true);
             _spawnedObjects.Add(arrowObj);
 
@@ -112,7 +117,7 @@ namespace BowSimulator.Tests.PlayMode.Flight
 
                 surfaceCollider.size = new Vector3(4.0f, 4.0f, thickness);
                 surfaceObj.transform.rotation = Quaternion.Euler(0f, testCase.AngleDegrees, 0f);
-                marker.Initialize(mat, overrideThickness: testCase.Kind == ArrowSurfaceKind.ThinWoodBoard, thicknessMeters: thickness, targetCollider: surfaceCollider);
+                marker.Initialize(_caster.Registry, mat, overrideThickness: testCase.Kind == ArrowSurfaceKind.ThinWoodBoard, thicknessMeters: thickness, targetCollider: surfaceCollider);
                 Physics.SyncTransforms();
 
                 // 표면 앞쪽 0.01m 지점에서 중력 낙차를 미세 보정해 수평(+Z) 도달 에너지·입사각을 정밀하게 일치
@@ -174,13 +179,14 @@ namespace BowSimulator.Tests.PlayMode.Flight
             ignoredObj.transform.position = new Vector3(0f, 1.5f, 2.0f);
             BoxCollider ignoredCollider = ignoredObj.AddComponent<BoxCollider>();
             ignoredCollider.size = new Vector3(2.0f, 2.0f, 0.2f);
-            ignoredObj.AddComponent<ArrowFlightIgnoreMarker>();
+            ignoredObj.AddComponent<ArrowFlightIgnoreMarker>().Initialize(_caster.Registry, new Collider[] { ignoredCollider });
             _spawnedObjects.Add(ignoredObj);
 
             Physics.SyncTransforms();
 
             GameObject arrowObj = new GameObject("Arrow_UnmarkedAndIgnore");
             ArrowFlightController controller = arrowObj.AddComponent<ArrowFlightController>();
+            controller.BindReferences(_caster, arrowObj.GetComponent<Rigidbody>(), arrowObj.GetComponentsInChildren<Collider>(true));
             controller.Configure(_config, useManualStepping: true);
             _spawnedObjects.Add(arrowObj);
 
@@ -217,13 +223,14 @@ namespace BowSimulator.Tests.PlayMode.Flight
             BoxCollider targetCollider = targetObj.AddComponent<BoxCollider>();
             targetCollider.size = new Vector3(2.0f, 2.0f, 0.2f);
             ArrowSurfaceCollider targetSurface = targetObj.AddComponent<ArrowSurfaceCollider>();
-            targetSurface.Initialize(_materials[ArrowSurfaceKind.Target], targetCollider: targetCollider);
+            targetSurface.Initialize(_caster.Registry, _materials[ArrowSurfaceKind.Target], targetCollider: targetCollider);
             _spawnedObjects.Add(targetObj);
             Physics.SyncTransforms();
 
             GameObject dropArrowObj = new GameObject("DropArrow");
             Rigidbody rb = dropArrowObj.AddComponent<Rigidbody>();
             ArrowFlightController dropController = dropArrowObj.AddComponent<ArrowFlightController>();
+            dropController.BindReferences(_caster, dropArrowObj.GetComponent<Rigidbody>(), dropArrowObj.GetComponentsInChildren<Collider>(true));
             dropController.Configure(_config, useManualStepping: true, enableDynamicRigidbodyOnDrop: true);
             _spawnedObjects.Add(dropArrowObj);
 
@@ -255,19 +262,20 @@ namespace BowSimulator.Tests.PlayMode.Flight
             leftWall.transform.position = new Vector3(-0.20f, 2.0f, 5.0f);
             BoxCollider leftCol = leftWall.AddComponent<BoxCollider>();
             leftCol.size = new Vector3(0.2f, 6.0f, 20.0f);
-            leftWall.AddComponent<ArrowSurfaceCollider>().Initialize(_materials[ArrowSurfaceKind.StoneMetal], targetCollider: leftCol);
+            leftWall.AddComponent<ArrowSurfaceCollider>().Initialize(_caster.Registry, _materials[ArrowSurfaceKind.StoneMetal], targetCollider: leftCol);
             _spawnedObjects.Add(leftWall);
 
             GameObject rightWall = new GameObject("RightStoneWall");
             rightWall.transform.position = new Vector3(0.20f, 2.0f, 5.0f);
             BoxCollider rightCol = rightWall.AddComponent<BoxCollider>();
             rightCol.size = new Vector3(0.2f, 6.0f, 20.0f);
-            rightWall.AddComponent<ArrowSurfaceCollider>().Initialize(_materials[ArrowSurfaceKind.StoneMetal], targetCollider: rightCol);
+            rightWall.AddComponent<ArrowSurfaceCollider>().Initialize(_caster.Registry, _materials[ArrowSurfaceKind.StoneMetal], targetCollider: rightCol);
             _spawnedObjects.Add(rightWall);
             Physics.SyncTransforms();
 
             GameObject bounceArrowObj = new GameObject("FourthBounceArrow");
             ArrowFlightController bounceController = bounceArrowObj.AddComponent<ArrowFlightController>();
+            bounceController.BindReferences(_caster, bounceArrowObj.GetComponent<Rigidbody>(), bounceArrowObj.GetComponentsInChildren<Collider>(true));
             bounceController.Configure(_config, useManualStepping: true);
             _spawnedObjects.Add(bounceArrowObj);
 

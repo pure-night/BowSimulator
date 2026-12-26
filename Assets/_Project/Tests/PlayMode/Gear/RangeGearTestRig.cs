@@ -89,7 +89,7 @@ namespace BowSimulator.Tests.PlayMode.Gear
                 leftGripMode: leftMode,
                 rightGripMode: rightMode);
 
-            Gear = new RangeGear(Range, Bow, Quiver, Slots, EquipmentProfile, Session, LineMaterial);
+            Gear = new RangeGear(Range, Bow, Quiver, Slots, EquipmentProfile, Session, LineMaterial, new BowSimulator.Flight.ArrowSurfaceRegistry());
             Physics.SyncTransforms();
         }
 

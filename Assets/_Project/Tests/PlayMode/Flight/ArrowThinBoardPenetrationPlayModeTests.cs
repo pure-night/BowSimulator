@@ -16,9 +16,13 @@ namespace BowSimulator.Tests.PlayMode.Flight
         private ArrowSurfaceMaterialData _targetMaterial;
         private ArrowSurfaceMaterialData _stoneMaterial;
 
+        private UnityPhysicsSegmentCaster _caster;
+
         [UnitySetUp]
         public IEnumerator SetUp()
         {
+            _caster = new UnityPhysicsSegmentCaster(
+                UnityEngine.SceneManagement.SceneManager.GetActiveScene(), new ArrowSurfaceRegistry());
             _config = ArrowFlightConfig.CreateDefault();
             _thinBoardMaterial = ArrowSurfaceMaterialData.CreatePreset(ArrowSurfaceKind.ThinWoodBoard);
             _targetMaterial = ArrowSurfaceMaterialData.CreatePreset(ArrowSurfaceKind.Target);
@@ -55,7 +59,7 @@ namespace BowSimulator.Tests.PlayMode.Flight
             BoxCollider boardCollider = boardObj.AddComponent<BoxCollider>();
             boardCollider.size = new Vector3(0.6f, 0.6f, 0.01f);
             ArrowSurfaceCollider boardSurface = boardObj.AddComponent<ArrowSurfaceCollider>();
-            boardSurface.Initialize(_thinBoardMaterial, overrideThickness: true, thicknessMeters: 0.01f, targetCollider: boardCollider);
+            boardSurface.Initialize(_caster.Registry, _thinBoardMaterial, overrideThickness: true, thicknessMeters: 0.01f, targetCollider: boardCollider);
             _spawnedObjects.Add(boardObj);
 
             // 관통 후 화살을 받아낼 뒤쪽 표적
@@ -64,11 +68,12 @@ namespace BowSimulator.Tests.PlayMode.Flight
             BoxCollider catcherCollider = catcherObj.AddComponent<BoxCollider>();
             catcherCollider.size = new Vector3(6.0f, 6.0f, 0.25f);
             ArrowSurfaceCollider catcherSurface = catcherObj.AddComponent<ArrowSurfaceCollider>();
-            catcherSurface.Initialize(_targetMaterial, overrideThickness: false, targetCollider: catcherCollider);
+            catcherSurface.Initialize(_caster.Registry, _targetMaterial, overrideThickness: false, targetCollider: catcherCollider);
             _spawnedObjects.Add(catcherObj);
 
             GameObject arrowObj = new GameObject("Arrow_B5");
             ArrowFlightController controller = arrowObj.AddComponent<ArrowFlightController>();
+            controller.BindReferences(_caster, arrowObj.GetComponent<Rigidbody>(), arrowObj.GetComponentsInChildren<Collider>(true));
             controller.Configure(_config, useManualStepping: true);
             _spawnedObjects.Add(arrowObj);
 
@@ -172,7 +177,7 @@ namespace BowSimulator.Tests.PlayMode.Flight
             BoxCollider boardCollider = boardObj.AddComponent<BoxCollider>();
             boardCollider.size = new Vector3(2.0f, 2.0f, 0.01f);
             ArrowSurfaceCollider boardSurface = boardObj.AddComponent<ArrowSurfaceCollider>();
-            boardSurface.Initialize(_thinBoardMaterial, overrideThickness: true, thicknessMeters: 0.01f, targetCollider: boardCollider);
+            boardSurface.Initialize(_caster.Registry, _thinBoardMaterial, overrideThickness: true, thicknessMeters: 0.01f, targetCollider: boardCollider);
             _spawnedObjects.Add(boardObj);
 
             // 판 출구(Z = 2.005)에서 15cm 뒤에 돌 벽(앞면 Z = 2.155)을 두어 관통 후 튕겨 되돌아오게 구성
@@ -181,12 +186,13 @@ namespace BowSimulator.Tests.PlayMode.Flight
             BoxCollider stoneCollider = stoneObj.AddComponent<BoxCollider>();
             stoneCollider.size = new Vector3(2.0f, 2.0f, 0.40f);
             ArrowSurfaceCollider stoneSurface = stoneObj.AddComponent<ArrowSurfaceCollider>();
-            stoneSurface.Initialize(_stoneMaterial, overrideThickness: false, targetCollider: stoneCollider);
+            stoneSurface.Initialize(_caster.Registry, _stoneMaterial, overrideThickness: false, targetCollider: stoneCollider);
             _spawnedObjects.Add(stoneObj);
             Physics.SyncTransforms();
 
             GameObject arrowObj = new GameObject("Arrow_Rehit");
             ArrowFlightController controller = arrowObj.AddComponent<ArrowFlightController>();
+            controller.BindReferences(_caster, arrowObj.GetComponent<Rigidbody>(), arrowObj.GetComponentsInChildren<Collider>(true));
             controller.Configure(_config, useManualStepping: true);
             _spawnedObjects.Add(arrowObj);
 

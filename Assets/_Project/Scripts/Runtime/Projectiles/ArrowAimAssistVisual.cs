@@ -43,8 +43,11 @@ namespace BowSimulator.Projectiles
         public bool IsImpactMarkerVisible { get; private set; }
         public Vector3 ImpactMarkerPoint { get; private set; }
 
-        public ArrowAimAssistVisual(Transform parent, Material lineMaterial)
+        private readonly IArrowSegmentCaster _caster;
+
+        public ArrowAimAssistVisual(Transform parent, Material lineMaterial, IArrowSegmentCaster caster)
         {
+            _caster = caster;
             _rootObject = new GameObject("ArrowAimAssist");
             _rootObject.transform.SetParent(parent, false);
 
@@ -131,6 +134,7 @@ namespace BowSimulator.Projectiles
                     MaxReticleDistanceMeters,
                     flightConfig,
                     out ArrowSegmentHit reticleHit,
+                    segmentCaster: _caster,
                     selfIgnoredColliders: ignoredColliders))
             {
                 HasReticleHit = true;
@@ -176,6 +180,7 @@ namespace BowSimulator.Projectiles
                 launchParams,
                 flightConfig,
                 trajectoryPointBuffer: buffer,
+                segmentCaster: _caster,
                 selfIgnoredColliders: ignoredColliders);
             LastPrediction = prediction;
 

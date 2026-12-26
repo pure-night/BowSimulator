@@ -10,6 +10,8 @@ namespace BowSimulator.Core
 {
     public sealed class RangeGameConfig : ScriptableObject
     {
+        public const int DefaultInitialArrowCount = 72;
+
         [SerializeField] private MovementProfile _movement;
         [SerializeField] private EquipmentProfile _equipment;
         [SerializeField] private ArrowFlightConfig _flight;
@@ -19,7 +21,7 @@ namespace BowSimulator.Core
         [SerializeField] private Material _panel;
         [SerializeField] private Material _guide;
         [SerializeField] private RangeEnvironmentProfile _environment;
-        [SerializeField, Min(1)] private int _initialArrowCount = 72;
+        [SerializeField, Min(1)] private int _initialArrowCount = DefaultInitialArrowCount;
 
         public MovementProfile Movement => _movement;
         public EquipmentProfile Equipment => _equipment;

@@ -39,7 +39,9 @@ namespace BowSimulator.Tests.PlayMode.Projectiles
         public RangePreferences Preferences { get; }
         public RangeArrows Arrows { get; }
 
-        public RangeArrowsTestRig(bool includeProps = true)
+        public UnityPhysicsSegmentCaster Caster { get; }
+
+        public RangeArrowsTestRig(bool includeProps = true, int initialArrowCount = 72, RangeArrowTemplate template = null)
         {
             _prefsPrefix = "test_proj_" + Guid.NewGuid().ToString("N") + "_";
             RootObject = new GameObject("RangeArrowsTestRig");
@@ -57,6 +59,7 @@ namespace BowSimulator.Tests.PlayMode.Projectiles
             Score = new ScoreSession();
             Preferences = new RangePreferences(_prefsPrefix);
 
+            Caster = new UnityPhysicsSegmentCaster(RootObject.scene, new ArrowSurfaceRegistry());
             Range = BuildRangeVisual(includeProps);
             ArrowPrefab = BuildArrowVisualPrefab();
             ImpactVisual = BuildImpactEffectVisual();
@@ -76,8 +79,11 @@ namespace BowSimulator.Tests.PlayMode.Projectiles
                 lineMaterial,
                 Score,
                 Preferences,
+                Caster,
                 useManualStep: true,
-                rootParent: RootObject.transform);
+                rootParent: RootObject.transform,
+                initialArrowCount: initialArrowCount,
+                template: template);
 
             Physics.SyncTransforms();
         }
@@ -143,6 +149,8 @@ namespace BowSimulator.Tests.PlayMode.Projectiles
 
         public void Dispose()
         {
+            // Destroy는 프레임 말에 처리되므로 같은 프레임의 다음 시험에서 이전 지형을 제외한다.
+            if (RootObject) RootObject.SetActive(false);
             Arrows?.Dispose();
 
             for (int i = 0; i < RangePreferences.Count; i++)
@@ -286,7 +294,7 @@ namespace BowSimulator.Tests.PlayMode.Projectiles
 
             BoxCollider col = box.GetComponent<BoxCollider>();
             ArrowSurfaceCollider asc = box.AddComponent<ArrowSurfaceCollider>();
-            asc.Initialize(mat, kind == RangeSurfaceKind.ThinWood && thicknessMeters > 0f, thicknessMeters, col);
+            asc.Initialize(Caster.Registry, mat, kind == RangeSurfaceKind.ThinWood && thicknessMeters > 0f, thicknessMeters, col);
             Physics.SyncTransforms();
             return box;
         }

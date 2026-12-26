@@ -75,11 +75,11 @@ namespace BowSimulator.Flight
         public void Launch(
             ArrowLaunchParams launchParams,
             ArrowFlightConfig config,
-            IArrowSegmentCaster segmentCaster = null,
+            IArrowSegmentCaster segmentCaster,
             Collider[] selfIgnoredColliders = null)
         {
             _launchParams = launchParams;
-            _segmentCaster = segmentCaster ?? UnityPhysicsSegmentCaster.Shared;
+            _segmentCaster = segmentCaster ?? throw new System.ArgumentNullException(nameof(segmentCaster));
             _selfIgnoredColliders = selfIgnoredColliders;
 
             if (config != null)

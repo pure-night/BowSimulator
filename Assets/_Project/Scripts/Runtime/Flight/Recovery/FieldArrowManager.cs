@@ -19,6 +19,7 @@ namespace BowSimulator.Flight.Recovery
 
         [Tooltip("true이면 Update 자동 갱신을 끄고 외부에서 Tick(dt)로 직접 진행한다 (테스트·결정론 제어용).")]
         [SerializeField] private bool _useManualTick = false;
+        private bool _isPooled;
 
         private readonly List<FieldArrowRecord> _records = new List<FieldArrowRecord>(80);
         private readonly Dictionary<int, FieldArrowRecord> _recordById = new Dictionary<int, FieldArrowRecord>(80);
@@ -193,8 +194,9 @@ namespace BowSimulator.Flight.Recovery
         /// <summary>
         /// 런타임 또는 테스트에서 회수 설정과 수동 틱 모드를 연결한다.
         /// </summary>
-        public void Configure(ArrowRecoveryConfig config, bool useManualTick = false)
+        public void Configure(ArrowRecoveryConfig config, bool useManualTick = false, bool isPooled = false)
         {
+            _isPooled = isPooled;
             _recoveryConfig = config;
             UseManualTick = useManualTick;
         }
@@ -293,7 +295,7 @@ namespace BowSimulator.Flight.Recovery
             controller?.SetDropPhysicsActive(false);
             controller?.ResetToIdle();
 
-            FieldArrowRecord record = CreateRecord(controller, resolvedRoot, FieldArrowState.Held, releaseSequence: 0);
+            FieldArrowRecord record = CreateRecord(controller, resolvedRoot, FieldArrowState.Held, releaseSequence: 0, fadeTarget: controller?.FadeTarget);
             NotifyStateChanged(record);
             return record.ArrowId;
         }
@@ -313,7 +315,7 @@ namespace BowSimulator.Flight.Recovery
             controller?.SetDropPhysicsActive(false);
             controller?.ResetToIdle();
 
-            FieldArrowRecord record = CreateRecord(controller, resolvedRoot, FieldArrowState.Nocked, releaseSequence: 0);
+            FieldArrowRecord record = CreateRecord(controller, resolvedRoot, FieldArrowState.Nocked, releaseSequence: 0, fadeTarget: controller?.FadeTarget);
             NotifyStateChanged(record);
             return record.ArrowId;
         }
@@ -337,7 +339,7 @@ namespace BowSimulator.Flight.Recovery
             DetachExistingRecords(controller, visualRoot);
 
             long releaseSeq = ++_nextReleaseSequence;
-            FieldArrowRecord record = CreateRecord(controller, visualRoot, FieldArrowState.Flying, releaseSeq);
+            FieldArrowRecord record = CreateRecord(controller, visualRoot, FieldArrowState.Flying, releaseSeq, fadeTarget: controller?.FadeTarget);
             SubscribeFlightEnded(record);
             NotifyStateChanged(record);
 
@@ -397,7 +399,7 @@ namespace BowSimulator.Flight.Recovery
             DetachExistingRecords(controller, visualRoot);
 
             long releaseSeq = ++_nextReleaseSequence;
-            FieldArrowRecord record = CreateRecord(controller, visualRoot, FieldArrowState.Flying, releaseSeq);
+            FieldArrowRecord record = CreateRecord(controller, visualRoot, FieldArrowState.Flying, releaseSeq, fadeTarget: controller?.FadeTarget);
 
             if (controller.IsFlying)
             {
@@ -445,7 +447,7 @@ namespace BowSimulator.Flight.Recovery
             if (controller != null) controller.ResetToIdle();
 
             long releaseSeq = ++_nextReleaseSequence;
-            FieldArrowRecord record = CreateRecord(controller, resolvedRoot, FieldArrowState.Dropped, releaseSeq);
+            FieldArrowRecord record = CreateRecord(controller, resolvedRoot, FieldArrowState.Dropped, releaseSeq, fadeTarget: controller?.FadeTarget);
 
             if (enableDropPhysics && controller != null)
             {
@@ -1029,7 +1031,7 @@ namespace BowSimulator.Flight.Recovery
             if (controller != null) controller.ResetToIdle();
 
             long releaseSeq = ++_nextReleaseSequence;
-            FieldArrowRecord record = CreateRecord(controller, resolvedRoot, FieldArrowState.Embedded, releaseSeq);
+            FieldArrowRecord record = CreateRecord(controller, resolvedRoot, FieldArrowState.Embedded, releaseSeq, fadeTarget: controller?.FadeTarget);
             record.PlacedTime = GetCurrentClockSeconds();
             record.HasPlacedOrder = true;
             record.EmbedDepthMeters = Mathf.Max(0f, embedDepthMeters);
@@ -1064,13 +1066,10 @@ namespace BowSimulator.Flight.Recovery
             ArrowFlightController controller,
             Transform visualRoot,
             FieldArrowState initialState,
-            long releaseSequence)
+            long releaseSequence,
+            IArrowFadeTarget fadeTarget)
         {
             int id = ++_nextArrowId;
-            IArrowFadeTarget fadeTarget = visualRoot != null
-                ? visualRoot.GetComponentInChildren<IArrowFadeTarget>(true)
-                : null;
-
             FieldArrowRecord record = new FieldArrowRecord(id, controller, visualRoot, fadeTarget, initialState, releaseSequence);
             _records.Add(record);
             _recordById[id] = record;
@@ -1372,7 +1371,7 @@ namespace BowSimulator.Flight.Recovery
 
             if (GetAutoDestroyOnRemoval() &&
                 reason != FieldArrowRemovalReason.ReturnedToQuiver &&
-                record.VisualRoot != null)
+                record.VisualRoot != null && !_recordByVisualRoot.ContainsKey(record.VisualRoot))
             {
                 Destroy(record.VisualRoot.gameObject);
             }
@@ -1500,7 +1499,7 @@ namespace BowSimulator.Flight.Recovery
             _recoveryConfig != null ? _recoveryConfig.FadeOutDurationSeconds : ArrowRecoveryConfig.DefaultFadeOutDurationSeconds;
 
         private bool GetAutoDestroyOnRemoval() =>
-            _recoveryConfig != null && _recoveryConfig.AutoDestroyOnRemoval;
+            !_isPooled && _recoveryConfig != null && _recoveryConfig.AutoDestroyOnRemoval;
 
         private bool GetUseRangeBoundsForDroppedArrows() =>
             _recoveryConfig == null || _recoveryConfig.UseRangeBoundsForDroppedArrows;

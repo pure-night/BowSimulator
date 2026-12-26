@@ -1,26 +1,27 @@
+using UnityEngine.SceneManagement;
 using UnityEngine;
 
 namespace BowSimulator.Flight
 {
     /// <summary>
-    /// 실제 Unity Physics(<see cref="Physics.RaycastNonAlloc"/> 및 <see cref="Collider.Raycast"/>)를
+    /// 실제 Unity Physics(<see cref="PhysicsScene.Raycast"/> 및 <see cref="Collider.Raycast"/>)를
     /// 사용하는 무할당(Zero-GC) 선분 충돌 검사기 (§4.2, §4.3, §4.4).
     /// </summary>
     public sealed class UnityPhysicsSegmentCaster : IArrowSegmentCaster
     {
         public const int DefaultBufferCapacity = 32;
 
-        private static UnityPhysicsSegmentCaster _shared;
-
-        /// <summary>
-        /// 메인 스레드에서 공용으로 사용할 수 있는 기본 Unity Physics 검사기 인스턴스.
-        /// </summary>
-        public static UnityPhysicsSegmentCaster Shared => _shared ?? (_shared = new UnityPhysicsSegmentCaster());
-
         private readonly RaycastHit[] _hitBuffer;
+        private readonly Scene _scene;
+        private readonly PhysicsScene _physics;
 
-        public UnityPhysicsSegmentCaster(int bufferCapacity = DefaultBufferCapacity)
+        public ArrowSurfaceRegistry Registry { get; }
+
+        public UnityPhysicsSegmentCaster(Scene scene, ArrowSurfaceRegistry registry, int bufferCapacity = DefaultBufferCapacity)
         {
+            _scene = scene;
+            _physics = scene.GetPhysicsScene();
+            Registry = registry ?? throw new System.ArgumentNullException(nameof(registry));
             int capacity = Mathf.Max(8, bufferCapacity);
             _hitBuffer = new RaycastHit[capacity];
         }
@@ -46,7 +47,7 @@ namespace BowSimulator.Flight
             float segmentLength = Mathf.Sqrt(sqrDistance);
             Vector3 direction = delta / segmentLength;
 
-            int hitCount = Physics.RaycastNonAlloc(
+            int hitCount = _physics.Raycast(
                 startPoint,
                 direction,
                 _hitBuffer,
@@ -66,12 +67,12 @@ namespace BowSimulator.Flight
             {
                 RaycastHit candidate = _hitBuffer[i];
                 Collider collider = candidate.collider;
-                if (collider == null)
+                if (collider == null || collider.gameObject.scene != _scene)
                 {
                     continue;
                 }
 
-                if (ArrowSurfaceRegistry.IsIgnored(collider))
+                if (Registry.IsIgnored(collider))
                 {
                     continue;
                 }
@@ -90,7 +91,7 @@ namespace BowSimulator.Flight
                 ArrowSurfaceMaterialSpec materialSpec = defaultMaterialSpec;
                 float thicknessMeters = defaultMaterialSpec.DefaultThicknessMeters;
 
-                if (ArrowSurfaceRegistry.TryGetSurface(collider, out ArrowSurfaceCollider surfaceCollider))
+                if (Registry.TryGetSurface(collider, out ArrowSurfaceCollider surfaceCollider))
                 {
                     materialAsset = surfaceCollider.MaterialData;
                     materialSpec = surfaceCollider.GetMaterialSpec(defaultMaterialSpec);
@@ -133,7 +134,7 @@ namespace BowSimulator.Flight
             float fallbackTravel = Mathf.Max(0.001f, thicknessMeters) / safeCos;
             Vector3 fallbackExit = entryPoint + (dir * fallbackTravel);
 
-            if (collider == null)
+            if (collider == null || collider.gameObject.scene != _scene)
             {
                 return fallbackExit;
             }

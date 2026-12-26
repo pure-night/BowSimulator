@@ -17,6 +17,8 @@ namespace BowSimulator.Tests.PlayMode.Extensions
         public const float TargetThicknessMeters = 0.25f;
         private const int MaxSimulationSteps = 2500;
 
+        private readonly UnityPhysicsSegmentCaster _caster = new UnityPhysicsSegmentCaster(
+            UnityEngine.SceneManagement.SceneManager.GetActiveScene(), new ArrowSurfaceRegistry());
         private readonly List<Object> _ownedObjects = new List<Object>();
         private readonly ArrowFlightConfig _flightConfig;
         private readonly ArrowSurfaceMaterialData _targetMaterial;
@@ -53,6 +55,7 @@ namespace BowSimulator.Tests.PlayMode.Extensions
                 TargetCollider = TargetObject.AddComponent<BoxCollider>();
                 ArrowSurfaceCollider surface = TargetObject.AddComponent<ArrowSurfaceCollider>();
                 surface.Initialize(
+                    _caster.Registry,
                     _targetMaterial,
                     overrideThickness: false,
                     thicknessMeters: TargetThicknessMeters,
@@ -101,6 +104,7 @@ namespace BowSimulator.Tests.PlayMode.Extensions
             GameObject arrowObj = new GameObject(arrowName);
             arrowObj.AddComponent<Rigidbody>();
             ArrowFlightController controller = arrowObj.AddComponent<ArrowFlightController>();
+            controller.BindReferences(_caster, arrowObj.GetComponent<Rigidbody>(), arrowObj.GetComponentsInChildren<Collider>(true));
             controller.Configure(
                 _flightConfig,
                 useManualStepping: true,
@@ -209,6 +213,7 @@ namespace BowSimulator.Tests.PlayMode.Extensions
 
             GameObject arrowObj = new GameObject(arrowName);
             ArrowFlightController controller = arrowObj.AddComponent<ArrowFlightController>();
+            controller.BindReferences(_caster, arrowObj.GetComponent<Rigidbody>(), arrowObj.GetComponentsInChildren<Collider>(true));
             controller.Configure(
                 _flightConfig,
                 useManualStepping: true,

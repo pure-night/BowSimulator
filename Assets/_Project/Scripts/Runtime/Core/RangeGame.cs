@@ -81,6 +81,8 @@ namespace BowSimulator.Core
             _preferences = preferences;
         }
 
+        private readonly ArrowSurfaceRegistry _surfaces = new ArrowSurfaceRegistry();
+
         private void Start()
         {
             ArtViewer.Set(_eyes);
@@ -90,9 +92,9 @@ namespace BowSimulator.Core
             _travel.OnPrepare += Prepare;
             _weapon.Session.Motion = _travel;
             _slots = new BodySlots(_equipment);
-            _gear = new RangeGear(_range, _bow, _quiver, _slots, _equipment, _weapon.Session, _line);
+            _gear = new RangeGear(_range, _bow, _quiver, _slots, _equipment, _weapon.Session, _line, _surfaces);
             _arrows = new RangeArrows(_range, _arrow, _impact, _flight, _recovery, _line,
-                _score, _preferences, rootParent: transform);
+                _score, _preferences, new UnityPhysicsSegmentCaster(gameObject.scene, _surfaces), rootParent: transform);
             _font = Font.CreateDynamicFontFromOSFont(new[] { "Malgun Gothic", "Arial" }, 42);
             _board = new RangeScoreboard(_range.ScoreboardScreenAnchor, _font, _score);
             _menu = new SettingsPanel(transform, _font, _overlay, _preferences);
@@ -255,6 +257,7 @@ namespace BowSimulator.Core
             _guide?.Release();
             _arrows?.Dispose();
             _gear?.Dispose();
+            _surfaces.Clear();
             _left?.Dispose();
             _right?.Dispose();
             if (_font) Destroy(_font);

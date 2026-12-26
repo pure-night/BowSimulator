@@ -1,69 +1,39 @@
-using System.Collections.Generic;
+using System;
 using UnityEngine;
 
 namespace BowSimulator.Flight
 {
-    /// <summary>
-    /// 비행 중인 화살이 반드시 통과해야 하는 오브젝트(다른 화살, 손, 플레이어 몸, 활, 화살통)에 붙이는 표지 (§4.2.4).
-    /// LayerMask와 병행해 레이어 설정 전 단계에서도 안전하게 통과를 보장한다.
-    /// </summary>
+    /// <summary>준비된 충돌체 목록은 유지하고 활성 기간에만 등록한다.</summary>
     [DisallowMultipleComponent]
     public sealed class ArrowFlightIgnoreMarker : MonoBehaviour
     {
-        [SerializeField] private bool _includeChildColliders = true;
+        private ArrowSurfaceRegistry _registry;
+        private Collider[] _colliders;
+        private bool _isRegistered;
 
-        private readonly List<Collider> _registeredColliders = new List<Collider>(4);
-
-        public void RefreshRegistration()
+        public void Initialize(ArrowSurfaceRegistry registry, Collider[] colliders)
         {
-            UnregisterAll();
-
-            if (_includeChildColliders)
-            {
-                GetComponentsInChildren(true, _registeredColliders);
-            }
-            else
-            {
-                GetComponents(_registeredColliders);
-            }
-
-            for (int i = 0; i < _registeredColliders.Count; i++)
-            {
-                ArrowSurfaceRegistry.RegisterIgnored(_registeredColliders[i]);
-            }
+            Unregister();
+            _registry = registry ?? throw new ArgumentNullException(nameof(registry));
+            _colliders = colliders ?? throw new ArgumentNullException(nameof(colliders));
+            if (isActiveAndEnabled) Register();
         }
 
-        private void OnEnable()
+        private void OnEnable() => Register();
+        private void OnDisable() => Unregister();
+
+        private void Register()
         {
-            RefreshRegistration();
+            if (_registry == null || _isRegistered) return;
+            foreach (Collider part in _colliders) _registry.RegisterIgnored(part);
+            _isRegistered = true;
         }
 
-        private void OnDisable()
+        private void Unregister()
         {
-            UnregisterAll();
-        }
-
-        private void OnDestroy()
-        {
-            UnregisterAll();
-        }
-
-        private void OnTransformChildrenChanged()
-        {
-            if (isActiveAndEnabled && _includeChildColliders)
-            {
-                RefreshRegistration();
-            }
-        }
-
-        private void UnregisterAll()
-        {
-            for (int i = 0; i < _registeredColliders.Count; i++)
-            {
-                ArrowSurfaceRegistry.UnregisterIgnored(_registeredColliders[i]);
-            }
-
-            _registeredColliders.Clear();
+            if (!_isRegistered) return;
+            foreach (Collider part in _colliders) _registry.UnregisterIgnored(part);
+            _isRegistered = false;
         }
     }
 }

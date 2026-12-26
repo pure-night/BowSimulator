@@ -14,9 +14,13 @@ namespace BowSimulator.Tests.PlayMode.Flight
         private ArrowFlightConfig _config;
         private ArrowSurfaceMaterialData _targetMaterial;
 
+        private UnityPhysicsSegmentCaster _caster;
+
         [UnitySetUp]
         public IEnumerator SetUp()
         {
+            _caster = new UnityPhysicsSegmentCaster(
+                UnityEngine.SceneManagement.SceneManager.GetActiveScene(), new ArrowSurfaceRegistry());
             _config = ArrowFlightConfig.CreateDefault();
             _targetMaterial = ArrowSurfaceMaterialData.CreatePreset(ArrowSurfaceKind.Target);
             _spawnedObjects.Add(_config);
@@ -63,7 +67,7 @@ namespace BowSimulator.Tests.PlayMode.Flight
                 launch,
                 _config,
                 predictedPoints,
-                UnityPhysicsSegmentCaster.Shared);
+                _caster);
             Assert.IsTrue(prediction.HasImpact, "50m 표적에 대한 예측 착탄점이 계산되어야 합니다.");
 
             float[] frameRates = { 72f, 80f, 90f, 120f };
@@ -189,6 +193,7 @@ namespace BowSimulator.Tests.PlayMode.Flight
             tipTransform = tipObj.transform;
 
             ArrowFlightController controller = root.AddComponent<ArrowFlightController>();
+            controller.BindReferences(_caster, root.GetComponent<Rigidbody>(), root.GetComponentsInChildren<Collider>(true));
             controller.Configure(
                 config: _config,
                 visualRoot: root.transform,
@@ -209,7 +214,7 @@ namespace BowSimulator.Tests.PlayMode.Flight
             collider.size = size;
 
             ArrowSurfaceCollider surface = wall.AddComponent<ArrowSurfaceCollider>();
-            surface.Initialize(materialData, overrideThickness: false, targetCollider: collider);
+            surface.Initialize(_caster.Registry, materialData, overrideThickness: false, targetCollider: collider);
 
             _spawnedObjects.Add(wall);
             return wall;

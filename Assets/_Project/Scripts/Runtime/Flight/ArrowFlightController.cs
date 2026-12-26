@@ -47,6 +47,18 @@ namespace BowSimulator.Flight
         private Vector3 _lastAppliedForward = Vector3.forward;
         private Vector3 _referenceUp = Vector3.up;
         private bool _isInitialized;
+        private IArrowSegmentCaster _caster;
+
+        internal Recovery.IArrowFadeTarget FadeTarget { get; private set; }
+
+        public void BindReferences(IArrowSegmentCaster caster, Rigidbody body, Collider[] colliders,
+            Recovery.IArrowFadeTarget fadeTarget = null)
+        {
+            _caster = caster ?? throw new ArgumentNullException(nameof(caster));
+            _dropRigidbody = body;
+            _selfIgnoredColliders = colliders;
+            FadeTarget = fadeTarget;
+        }
 
         /// <summary>화살의 최초 충돌 시 1회 발생한다.</summary>
         public event Action<ArrowImpactInfo> OnFirstImpact;
@@ -180,7 +192,7 @@ namespace BowSimulator.Flight
             }
 
             ArrowFlightConfig activeConfig = overrideConfig != null ? overrideConfig : _flightConfig;
-            _simulation.Launch(launchParams, activeConfig, overrideCaster, _selfIgnoredColliders);
+            _simulation.Launch(launchParams, activeConfig, overrideCaster ?? _caster, _selfIgnoredColliders);
 
             InitializeOrientationFrame(launchParams.Direction);
             ApplyTipPose(launchParams.TipWorldPosition, launchParams.Direction);
@@ -323,16 +335,6 @@ namespace BowSimulator.Flight
             if (_visualRoot == null)
             {
                 _visualRoot = transform;
-            }
-
-            if (_dropRigidbody == null)
-            {
-                _dropRigidbody = GetComponent<Rigidbody>();
-            }
-
-            if (_selfIgnoredColliders == null || _selfIgnoredColliders.Length == 0)
-            {
-                _selfIgnoredColliders = GetComponentsInChildren<Collider>(true);
             }
 
             _handleImpactCallback = HandleSimulationImpact;

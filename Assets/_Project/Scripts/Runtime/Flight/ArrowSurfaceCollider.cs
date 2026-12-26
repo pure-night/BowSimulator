@@ -25,6 +25,7 @@ namespace BowSimulator.Flight
         [Tooltip("Target Collider가 비어 있을 때 자식 오브젝트의 Collider까지 함께 표지할지 여부.")]
         [SerializeField] private bool _includeChildColliders = true;
 
+        private ArrowSurfaceRegistry _registry;
         private readonly List<Collider> _registeredColliders = new List<Collider>(4);
 
         public ArrowSurfaceMaterialData MaterialData => _materialData;
@@ -46,11 +47,14 @@ namespace BowSimulator.Flight
         /// 런타임 또는 테스트에서 재질과 두께를 설정하고 Collider 등록을 즉시 갱신한다.
         /// </summary>
         public void Initialize(
+            ArrowSurfaceRegistry registry,
             ArrowSurfaceMaterialData materialData,
             bool overrideThickness = false,
             float thicknessMeters = 0.01f,
             Collider targetCollider = null)
         {
+            Unbind();
+            _registry = registry ?? throw new System.ArgumentNullException(nameof(registry));
             _materialData = materialData;
             _overrideThickness = overrideThickness;
             _thicknessMeters = Mathf.Max(0.001f, thicknessMeters);
@@ -67,12 +71,13 @@ namespace BowSimulator.Flight
         /// </summary>
         public void RefreshColliderRegistration()
         {
+            if (_registry == null || !isActiveAndEnabled) return;
             UnregisterAll();
 
             if (_targetCollider != null)
             {
                 _registeredColliders.Add(_targetCollider);
-                ArrowSurfaceRegistry.RegisterSurface(_targetCollider, this);
+                _registry.RegisterSurface(_targetCollider, this);
                 return;
             }
 
@@ -87,8 +92,14 @@ namespace BowSimulator.Flight
 
             for (int i = 0; i < _registeredColliders.Count; i++)
             {
-                ArrowSurfaceRegistry.RegisterSurface(_registeredColliders[i], this);
+                _registry.RegisterSurface(_registeredColliders[i], this);
             }
+        }
+
+        public void Unbind()
+        {
+            UnregisterAll();
+            _registry = null;
         }
 
         private void OnEnable()
@@ -118,7 +129,7 @@ namespace BowSimulator.Flight
         {
             for (int i = 0; i < _registeredColliders.Count; i++)
             {
-                ArrowSurfaceRegistry.UnregisterSurface(_registeredColliders[i], this);
+                _registry.UnregisterSurface(_registeredColliders[i], this);
             }
 
             _registeredColliders.Clear();

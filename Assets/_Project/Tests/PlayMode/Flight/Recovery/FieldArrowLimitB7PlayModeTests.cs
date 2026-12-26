@@ -17,9 +17,13 @@ namespace BowSimulator.Tests.PlayMode.Flight.Recovery
         private ArrowSurfaceMaterialData _targetMaterial;
         private FieldArrowManager _manager;
 
+        private UnityPhysicsSegmentCaster _caster;
+
         [UnitySetUp]
         public IEnumerator SetUp()
         {
+            _caster = new UnityPhysicsSegmentCaster(
+                UnityEngine.SceneManagement.SceneManager.GetActiveScene(), new ArrowSurfaceRegistry());
             _flightConfig = ArrowFlightConfig.CreateDefault();
             _recoveryConfig = ArrowRecoveryConfig.CreateDefault();
             _targetMaterial = ArrowSurfaceMaterialData.CreatePreset(ArrowSurfaceKind.Target);
@@ -364,6 +368,7 @@ namespace BowSimulator.Tests.PlayMode.Flight.Recovery
             GameObject go = new GameObject(name);
             fadeTarget = go.AddComponent<TestFadeTarget>();
             ArrowFlightController controller = go.AddComponent<ArrowFlightController>();
+            controller.BindReferences(_caster, go.GetComponent<Rigidbody>(), go.GetComponentsInChildren<Collider>(true), fadeTarget);
             controller.Configure(
                 _flightConfig,
                 visualRoot: go.transform,
@@ -382,7 +387,7 @@ namespace BowSimulator.Tests.PlayMode.Flight.Recovery
             BoxCollider col = go.AddComponent<BoxCollider>();
             col.size = size;
             ArrowSurfaceCollider surface = go.AddComponent<ArrowSurfaceCollider>();
-            surface.Initialize(_targetMaterial, false, 0.25f, col);
+            surface.Initialize(_caster.Registry, _targetMaterial, false, 0.25f, col);
             _spawnedObjects.Add(go);
             return go;
         }

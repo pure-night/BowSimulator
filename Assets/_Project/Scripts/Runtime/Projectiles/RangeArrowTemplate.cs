@@ -28,6 +28,50 @@ namespace BowSimulator.Projectiles
         // 직접 대상이 없는 기본 화살은 기존 페이드 이벤트로 표시한다.
         public IArrowFadeTarget FadeTarget => _fadeTarget as IArrowFadeTarget;
 
+        internal Collider[] CollisionParts => _colliders;
+
+        // 기존 씬과 합성 시험의 외형 원본을 비활성 부모 아래에서 한 번만 준비한다.
+        internal static RangeArrowTemplate PrepareVisual(ArrowVisual prefab, Transform staging)
+        {
+            if (!prefab) throw new ArgumentNullException(nameof(prefab));
+            var visual = Instantiate(prefab, staging);
+            var root = visual.gameObject;
+            root.SetActive(false);
+            root.layer = LayerMask.NameToLayer("Ignore Raycast");
+            var template = root.GetComponent<RangeArrowTemplate>();
+            if (template) return template;
+
+            template = root.AddComponent<RangeArrowTemplate>();
+            template._visual = visual;
+            template._tip = visual.Tip;
+            if (!root.TryGetComponent(out template._dropRigidbody))
+            {
+                template._dropRigidbody = root.AddComponent<Rigidbody>();
+                template._dropRigidbody.mass = ArrowBallisticsConstants.DefaultArrowMassKg;
+                template._dropRigidbody.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            }
+
+            template._dropRigidbody.isKinematic = true;
+            template._dropRigidbody.useGravity = false;
+            template._colliders = root.GetComponentsInChildren<Collider>(true);
+            if (template._colliders.Length == 0)
+            {
+                var shaft = root.AddComponent<CapsuleCollider>();
+                shaft.direction = 2;
+                shaft.radius = ArrowVisual.ShaftRadiusMeters;
+                shaft.height = ArrowVisual.LengthMeters;
+                shaft.center = Vector3.forward * (ArrowVisual.LengthMeters * 0.5f);
+                template._colliders = new Collider[] { shaft };
+            }
+
+            if (!root.TryGetComponent(out template._ignoreMarker))
+                template._ignoreMarker = root.AddComponent<ArrowFlightIgnoreMarker>();
+            if (!root.TryGetComponent(out template._flightController))
+                template._flightController = root.AddComponent<ArrowFlightController>();
+            template._fadeTarget = root.GetComponentInChildren<IArrowFadeTarget>(true) as MonoBehaviour;
+            return template;
+        }
+
         public void Validate()
         {
             if (!_visual) throw new InvalidOperationException(nameof(Visual));

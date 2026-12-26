@@ -23,7 +23,7 @@ namespace BowSimulator.Projectiles
         private const float TargetFrontFaceNormalDotThreshold = 0.90f;
 
         private readonly RangeVisual _range;
-        private readonly ArrowVisual _arrowPrefab;
+        private readonly UnityPhysicsSegmentCaster _caster;
         private readonly ImpactEffectVisual _impactEffect;
         private readonly bool _ownsImpactEffectInstance;
 
@@ -36,18 +36,14 @@ namespace BowSimulator.Projectiles
         private readonly bool _useManualStep;
 
         private readonly GameObject _hostObject;
-        private readonly Transform _poolRoot;
+        private readonly PoolManager _pool;
         private readonly FieldArrowManager _fieldManager;
         private readonly RangeSurfaceBinder _surfaceBinder;
         private readonly ArrowAimAssistVisual _aimAssistVisual;
 
-        private readonly List<RangeArrowInstance> _allInstances = new List<RangeArrowInstance>(72);
-        private readonly Stack<RangeArrowInstance> _availablePool = new Stack<RangeArrowInstance>(72);
         private readonly Dictionary<int, RangeArrowInstance> _activeById = new Dictionary<int, RangeArrowInstance>(72);
-        private readonly Dictionary<ArrowFlightController, RangeArrowInstance> _instanceByController =
-            new Dictionary<ArrowFlightController, RangeArrowInstance>(72);
         private readonly List<FieldArrowGrabCandidate> _grabCandidateBuffer = new List<FieldArrowGrabCandidate>(8);
-        private readonly List<RangeArrowInstance> _stepScratch = new List<RangeArrowInstance>(16);
+        private readonly List<int> _stepScratch = new List<int>(16);
 
         private readonly int[] _heldArrowId = new int[2];
         private readonly int[] _pullingArrowId = new int[2];
@@ -55,7 +51,6 @@ namespace BowSimulator.Projectiles
         private readonly Vector3[] _lastInputHandPosition = new Vector3[2];
 
         private int _nockedArrowId;
-        private int _nextPoolSerial;
         private bool _isDisposed;
 
         /// <summary>실제 화살이 발사될 때 발생한다 (테스트·외부 피드백 관측용).</summary>
@@ -69,7 +64,8 @@ namespace BowSimulator.Projectiles
         public ArrowRecoveryConfig RecoveryConfig => _recoveryConfig;
         public int NockedArrowId => _nockedArrowId;
         public int ActiveArrowCount => _activeById.Count;
-        public int PooledAvailableCount => _availablePool.Count;
+        public int PooledAvailableCount => _pool.AvailableCount;
+        public int PoolCapacity => _pool.TotalCount;
         public int BoundSurfaceCount => _surfaceBinder.BoundColliderCount;
 
         public bool IsReticleVisible => _aimAssistVisual.IsReticleVisible;
@@ -90,11 +86,17 @@ namespace BowSimulator.Projectiles
             Material lineMaterial,
             ScoreSession score,
             RangePreferences settings,
+            UnityPhysicsSegmentCaster caster,
             bool useManualStep = false,
-            Transform rootParent = null)
+            Transform rootParent = null,
+            int initialArrowCount = Core.RangeGameConfig.DefaultInitialArrowCount,
+            RangeArrowTemplate template = null)
         {
             _range = range;
-            _arrowPrefab = arrowPrefab;
+            _caster = caster ?? throw new ArgumentNullException(nameof(caster));
+            if (initialArrowCount < 0) throw new ArgumentOutOfRangeException(nameof(initialArrowCount));
+            if (template) template.Validate();
+            else if (!arrowPrefab) throw new ArgumentNullException(nameof(arrowPrefab));
             _scoreSession = score;
             _settings = settings;
             _useManualStep = useManualStep;
@@ -125,12 +127,12 @@ namespace BowSimulator.Projectiles
                 _hostObject.transform.SetParent(rootParent, false);
             }
 
-            GameObject poolGo = new GameObject("ArrowPool");
-            poolGo.transform.SetParent(_hostObject.transform, false);
-            _poolRoot = poolGo.transform;
+            _pool = new PoolManager(_hostObject.transform, template, arrowPrefab, caster,
+                _flightConfig, useManualStep, HandleArrowImpact);
+            _pool.Prewarm(initialArrowCount);
 
             _fieldManager = _hostObject.AddComponent<FieldArrowManager>();
-            _fieldManager.Configure(_recoveryConfig, useManualTick: useManualStep);
+            _fieldManager.Configure(_recoveryConfig, useManualTick: useManualStep, isPooled: true);
             _fieldManager.OnArrowFadeUpdated += HandleArrowFadeUpdated;
             _fieldManager.OnArrowRemoved += HandleArrowRemoved;
 
@@ -149,8 +151,8 @@ namespace BowSimulator.Projectiles
                 }
             }
 
-            _surfaceBinder = new RangeSurfaceBinder(range);
-            _aimAssistVisual = new ArrowAimAssistVisual(_hostObject.transform, lineMaterial);
+            _surfaceBinder = new RangeSurfaceBinder(range, caster.Registry);
+            _aimAssistVisual = new ArrowAimAssistVisual(_hostObject.transform, lineMaterial, caster);
         }
 
         /// <summary>
@@ -342,13 +344,15 @@ namespace BowSimulator.Projectiles
                 RangeArrowInstance inst = kvp.Value;
                 if (inst != null && inst.FlightController != null && inst.FlightController.IsFlying)
                 {
-                    _stepScratch.Add(inst);
+                    _stepScratch.Add(kvp.Key);
                 }
             }
 
             for (int i = 0; i < _stepScratch.Count; i++)
             {
-                _stepScratch[i].FlightController.StepFlight(deltaTime);
+                // 제거 콜백에서 재대여된 같은 객체를 이전 ID의 남은 시간으로 진행하지 않는다.
+                if (_activeById.TryGetValue(_stepScratch[i], out var current))
+                    current.FlightController.StepFlight(deltaTime);
             }
 
             _stepScratch.Clear();
@@ -378,7 +382,7 @@ namespace BowSimulator.Projectiles
                 return 0;
             }
 
-            RangeArrowInstance instance = AcquireArrowInstance();
+            RangeArrowInstance instance = _pool.Rent();
             bool hasAssist = overrideHasAssist ?? (_settings != null && _settings.HasAssist);
             return LaunchInstanceInternal(instance, launchParams, hasAssist, existingTrackedId: 0);
         }
@@ -397,7 +401,7 @@ namespace BowSimulator.Projectiles
                 return 0;
             }
 
-            RangeArrowInstance instance = AcquireArrowInstance();
+            RangeArrowInstance instance = _pool.Rent();
             instance.FlightController.ApplyExternalRootPose(rootPosition, rootRotation);
             int id = _fieldManager.RegisterDroppedArrow(
                 instance.FlightController,
@@ -412,7 +416,7 @@ namespace BowSimulator.Projectiles
             else
             {
                 // 구역 밖 낙하 등으로 즉시 제거된 경우 풀로 반환
-                ReturnArrowInstanceToPool(instance);
+                _pool.Return(instance);
             }
 
             return id;
@@ -431,7 +435,7 @@ namespace BowSimulator.Projectiles
                 return 0;
             }
 
-            RangeArrowInstance instance = AcquireArrowInstance();
+            RangeArrowInstance instance = _pool.Rent();
             instance.FlightController.ApplyExternalRootPose(rootPosition, rootRotation);
             int id = _fieldManager.RegisterPreEmbeddedArrow(
                 instance.FlightController,
@@ -480,15 +484,8 @@ namespace BowSimulator.Projectiles
                 _fieldManager.OnArrowRemoved -= HandleArrowRemoved;
             }
 
-            for (int i = 0; i < _allInstances.Count; i++)
-            {
-                _allInstances[i].DestroyInstance();
-            }
-
-            _allInstances.Clear();
-            _availablePool.Clear();
+            _pool.Dispose();
             _activeById.Clear();
-            _instanceByController.Clear();
 
             _aimAssistVisual.Dispose();
             _surfaceBinder.Dispose();
@@ -548,7 +545,7 @@ namespace BowSimulator.Projectiles
             if (instance == null)
             {
                 trackedId = 0;
-                instance = AcquireArrowInstance();
+                instance = _pool.Rent();
             }
 
             if (_heldArrowId[0] == trackedId)
@@ -579,7 +576,7 @@ namespace BowSimulator.Projectiles
 
             int launchedId;
             if (existingTrackedId > 0 &&
-                _fieldManager.LaunchTrackedArrow(existingTrackedId, launchParams, _flightConfig))
+                _fieldManager.LaunchTrackedArrow(existingTrackedId, launchParams, _flightConfig, _caster))
             {
                 launchedId = existingTrackedId;
             }
@@ -593,7 +590,8 @@ namespace BowSimulator.Projectiles
                 launchedId = _fieldManager.RegisterLaunchedArrow(
                     instance.FlightController,
                     launchParams,
-                    _flightConfig);
+                    _flightConfig,
+                    _caster);
                 BindActiveId(instance, launchedId);
             }
 
@@ -731,7 +729,7 @@ namespace BowSimulator.Projectiles
                         return;
                     }
 
-                    RangeArrowInstance inst = AcquireArrowInstance();
+                    RangeArrowInstance inst = _pool.Rent();
                     inst.FlightController.ApplyExternalRootPose(hand.VirtualPosition, hand.VirtualRotation);
                     int arrowId = _fieldManager.RegisterHeldArrow(inst.FlightController, inst.VisualRoot);
                     BindActiveId(inst, arrowId);
@@ -820,7 +818,7 @@ namespace BowSimulator.Projectiles
             else
             {
                 // F2 걸쇠 무기 외부 로드 등 사전 보유 화살 없이 직접 장전된 경우 풀에서 1발 생성
-                RangeArrowInstance inst = AcquireArrowInstance();
+                RangeArrowInstance inst = _pool.Rent();
                 Quaternion nockRot = ComputeNockedArrowRotation(in frame.Weapon);
                 inst.FlightController.ApplyExternalRootPose(frame.Weapon.NockPosition, nockRot);
                 int newId = _fieldManager.RegisterNockedArrow(inst.FlightController, inst.VisualRoot);
@@ -976,7 +974,7 @@ namespace BowSimulator.Projectiles
         {
             if (_activeById.TryGetValue(update.ArrowId, out RangeArrowInstance inst))
             {
-                inst.Visual?.SetOpacity(update.NormalizedAlpha);
+                if (inst.FlightController.FadeTarget == null) inst.Visual?.SetOpacity(update.NormalizedAlpha);
             }
         }
 
@@ -1007,57 +1005,12 @@ namespace BowSimulator.Projectiles
                 _nockedArrowId = 0;
             }
 
-            RangeArrowInstance inst = null;
-            if (_activeById.TryGetValue(info.ArrowId, out RangeArrowInstance byId))
+            // 같은 컨트롤러가 이미 새 ID로 대여되었으면 이전 제거 통지를 무시한다.
+            if (_activeById.TryGetValue(info.ArrowId, out var instance) && instance.ArrowId == info.ArrowId)
             {
-                inst = byId;
                 _activeById.Remove(info.ArrowId);
+                _pool.Return(instance);
             }
-            else if (info.FlightController != null &&
-                     _instanceByController.TryGetValue(info.FlightController, out RangeArrowInstance byCtrl))
-            {
-                inst = byCtrl;
-            }
-
-            if (inst != null)
-            {
-                ReturnArrowInstanceToPool(inst);
-            }
-        }
-
-        private RangeArrowInstance AcquireArrowInstance()
-        {
-            RangeArrowInstance instance;
-            if (_availablePool.Count > 0)
-            {
-                instance = _availablePool.Pop();
-            }
-            else
-            {
-                instance = new RangeArrowInstance(
-                    _arrowPrefab,
-                    _poolRoot,
-                    _flightConfig,
-                    _useManualStep,
-                    ++_nextPoolSerial,
-                    HandleArrowImpact);
-                _allInstances.Add(instance);
-                _instanceByController[instance.FlightController] = instance;
-            }
-
-            instance.ActivateForUse();
-            return instance;
-        }
-
-        private void ReturnArrowInstanceToPool(RangeArrowInstance instance)
-        {
-            if (instance == null || !instance.IsInUse)
-            {
-                return;
-            }
-
-            instance.ReleaseToPool();
-            _availablePool.Push(instance);
         }
 
         private void BindActiveId(RangeArrowInstance instance, int arrowId)

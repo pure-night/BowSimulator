@@ -19,11 +19,11 @@ namespace BowSimulator.Flight
         public static ArrowPredictionResult PredictTrajectory(
             ArrowLaunchParams launchParams,
             ArrowFlightConfig config,
-            List<Vector3> trajectoryPointBuffer = null,
-            IArrowSegmentCaster segmentCaster = null,
+            List<Vector3> trajectoryPointBuffer,
+            IArrowSegmentCaster segmentCaster,
             Collider[] selfIgnoredColliders = null)
         {
-            IArrowSegmentCaster caster = segmentCaster ?? UnityPhysicsSegmentCaster.Shared;
+            IArrowSegmentCaster caster = segmentCaster ?? throw new System.ArgumentNullException(nameof(segmentCaster));
 
             float dragCoefficient = config != null
                 ? config.DragCoefficientKgPerMeter
@@ -162,7 +162,7 @@ namespace BowSimulator.Flight
             float maxDistanceMeters,
             ArrowFlightConfig config,
             out ArrowSegmentHit hit,
-            IArrowSegmentCaster segmentCaster = null,
+            IArrowSegmentCaster segmentCaster,
             Collider[] selfIgnoredColliders = null)
         {
             if (forwardDirection.sqrMagnitude < ArrowBallisticsConstants.MinValidVectorSqrMagnitude || maxDistanceMeters <= 0f)
@@ -171,7 +171,7 @@ namespace BowSimulator.Flight
                 return false;
             }
 
-            IArrowSegmentCaster caster = segmentCaster ?? UnityPhysicsSegmentCaster.Shared;
+            IArrowSegmentCaster caster = segmentCaster ?? throw new System.ArgumentNullException(nameof(segmentCaster));
             int layerMask = config != null ? (int)config.CollisionLayerMask : ~0;
             ArrowSurfaceMaterialSpec defaultMaterialSpec = config != null
                 ? config.ResolveDefaultMaterialSpec()

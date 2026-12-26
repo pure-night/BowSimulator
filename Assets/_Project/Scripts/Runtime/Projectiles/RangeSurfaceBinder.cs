@@ -19,12 +19,16 @@ namespace BowSimulator.Projectiles
             new Dictionary<Collider, int>(16);
         private readonly List<Collider> _colliderScratch = new List<Collider>(16);
 
+        private readonly ArrowSurfaceRegistry _registry;
+        private readonly List<ArrowSurfaceCollider> _bound = new List<ArrowSurfaceCollider>();
+        private readonly List<ArrowSurfaceCollider> _owned = new List<ArrowSurfaceCollider>();
         private bool _isDisposed;
 
         public int BoundColliderCount { get; private set; }
 
-        public RangeSurfaceBinder(RangeVisual range)
+        public RangeSurfaceBinder(RangeVisual range, ArrowSurfaceRegistry registry)
         {
+            _registry = registry;
             CreateMaterialPresets();
             if (range != null)
             {
@@ -65,9 +69,12 @@ namespace BowSimulator.Projectiles
                     if (surfaceCollider == null)
                     {
                         surfaceCollider = col.gameObject.AddComponent<ArrowSurfaceCollider>();
+                        _owned.Add(surfaceCollider);
                     }
 
+                    _bound.Add(surfaceCollider);
                     surfaceCollider.Initialize(
+                        _registry,
                         materialData,
                         overrideThickness: overrideThickness,
                         thicknessMeters: surface.ThicknessMeters,
@@ -156,6 +163,13 @@ namespace BowSimulator.Projectiles
             }
 
             _isDisposed = true;
+            foreach (var surface in _bound)
+                if (surface) surface.Unbind();
+            foreach (var surface in _owned)
+                if (surface) UnityEngine.Object.Destroy(surface);
+            _bound.Clear();
+            _owned.Clear();
+            BoundColliderCount = 0;
             foreach (KeyValuePair<ArrowSurfaceKind, ArrowSurfaceMaterialData> kvp in _materialPresets)
             {
                 if (kvp.Value != null)

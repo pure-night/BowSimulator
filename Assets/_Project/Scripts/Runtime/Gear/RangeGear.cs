@@ -42,6 +42,7 @@ namespace BowSimulator.Gear
         private readonly Rigidbody _quiverBody;
         private readonly bool _addedBowBody;
         private readonly bool _addedQuiverBody;
+        private readonly ArrowSurfaceRegistry _registry;
         private readonly Collider[] _bowColliders;
         private readonly Collider[] _quiverFallbackColliders;
         private readonly BoxCollider _addedBowCollider;
@@ -128,8 +129,10 @@ namespace BowSimulator.Gear
             BodySlots slots,
             EquipmentProfile profile,
             WeaponExecutionSession session,
-            Material lineMaterial)
+            Material lineMaterial,
+            ArrowSurfaceRegistry registry)
         {
+            _registry = registry ?? throw new ArgumentNullException(nameof(registry));
             _range = range ?? throw new ArgumentNullException(nameof(range));
             _bow = bow ?? throw new ArgumentNullException(nameof(bow));
             _quiver = quiver ?? throw new ArgumentNullException(nameof(quiver));
@@ -1370,7 +1373,7 @@ namespace BowSimulator.Gear
             return body;
         }
 
-        private static void RegisterFlightIgnoredColliders(Collider[] colliders)
+        private void RegisterFlightIgnoredColliders(Collider[] colliders)
         {
             if (colliders == null)
             {
@@ -1381,12 +1384,12 @@ namespace BowSimulator.Gear
             {
                 if (colliders[i] != null)
                 {
-                    ArrowSurfaceRegistry.RegisterIgnored(colliders[i]);
+                    _registry.RegisterIgnored(colliders[i]);
                 }
             }
         }
 
-        private static void UnregisterFlightIgnoredColliders(Collider[] colliders)
+        private void UnregisterFlightIgnoredColliders(Collider[] colliders)
         {
             if (colliders == null)
             {
@@ -1397,7 +1400,7 @@ namespace BowSimulator.Gear
             {
                 if (colliders[i] != null)
                 {
-                    ArrowSurfaceRegistry.UnregisterIgnored(colliders[i]);
+                    _registry.UnregisterIgnored(colliders[i]);
                 }
             }
         }
