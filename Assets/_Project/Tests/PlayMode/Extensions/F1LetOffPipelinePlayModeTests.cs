@@ -51,11 +51,12 @@ namespace BowSimulator.Tests.PlayMode.Extensions
                 yield return null;
 
                 // §7.1 5개 기준 지점 (5%, 25%, 50%, 75%, 100%)
+                // NockSide.Left의 1.5cm 받침점 오프셋(§3.1·§3.4)과 중력 낙차를 감안해 25%·50%는 5m 과녁 중앙을 조준한다.
                 DrawCheckPoint[] points =
                 {
                     new DrawCheckPoint(0.0502f, 0.183f, 0.30f, 4.47f, 0.45f, Quaternion.identity, expectEmbed: false),
                     new DrawCheckPoint(0.25f, 0.775f, 7.04f, 21.66f, 5.0f, Quaternion.Euler(-3.0f, 3.0f, 0f), expectEmbed: true),
-                    new DrawCheckPoint(0.50f, 1.000f, 22.67f, 38.88f, 5.0f, Quaternion.identity, expectEmbed: true),
+                    new DrawCheckPoint(0.50f, 1.000f, 22.67f, 38.88f, 5.0f, Quaternion.Euler(-0.8f, 2.1f, 0f), expectEmbed: true),
                     new DrawCheckPoint(0.75f, 0.733f, 38.17f, 50.44f, 5.0f, Quaternion.identity, expectEmbed: true),
                     new DrawCheckPoint(1.00f, 0.250f, 45.00f, 54.77f, 5.0f, Quaternion.identity, expectEmbed: true)
                 };
