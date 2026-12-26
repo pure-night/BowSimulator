@@ -379,7 +379,8 @@ namespace BowSimulator.Weapons
             Vector3 bowRight = (wristRotation * Vector3.right).normalized;
             float signedSide = Vector3.Dot(midpoint - gripPosition, bowRight);
 
-            if (Mathf.Abs(signedSide) <= config.NockCenterPlaneDeadzoneMeters)
+            const float DeadzoneFloatEpsilon = 1e-5f;
+            if (Mathf.Abs(signedSide) <= config.NockCenterPlaneDeadzoneMeters + DeadzoneFloatEpsilon)
             {
                 return bowHand == HandSide.Left ? NockSide.Left : NockSide.Right;
             }
