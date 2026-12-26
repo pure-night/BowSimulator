@@ -80,6 +80,9 @@ namespace BowSimulator.Tests.PlayMode.UI
                 menu.Tick(eye, button, hand, hand, false, true, false, trigger);
             Tick(true, true);
             Assert.IsTrue(menu.IsOpen);
+            foreach (var label in menu.Anchor.GetComponentsInChildren<UnityEngine.UI.Text>())
+                if (label.text.Contains("불투명도"))
+                    Assert.LessOrEqual(label.preferredWidth, label.rectTransform.rect.width, label.text);
             var opening = menu.Anchor.position;
             Assert.Less(Vector3.Distance(new Vector3(0, 1.5f, 1.2f), opening), 0.0001f);
             eye.position += Vector3.right;

@@ -65,7 +65,7 @@ namespace BowSimulator.UI
                 int y = 287 - i * 90;
                 if (i % 2 == 0) _panel.Box(609, y, 1080, 87, WorldPanel.Field);
                 for (int c = 0; c < columns.Length; c++)
-                    _rows[i, c] = _panel.Label("", centres[c], y, 160, c < 4 ? 72 : 46,
+                    _rows[i, c] = _panel.Label("", centres[c], y, c == 4 ? 292 : 166, c < 4 ? 54 : 38,
                         i == 0 ? WorldPanel.Gold : WorldPanel.Paper);
             }
             _summary = _panel.Label("", -198, -697, 1890, 61, WorldPanel.Paper, TextAnchor.MiddleLeft, true);

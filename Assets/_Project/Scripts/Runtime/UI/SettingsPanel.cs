@@ -48,7 +48,7 @@ namespace BowSimulator.UI
             {
                 int x = i < 6 ? -427 : 10;
                 int y = 204 - (i % 6) * 73;
-                _panel.Label(Names[i], x + 91, y, 160, 24, WorldPanel.Paper, TextAnchor.MiddleLeft);
+                _panel.Label(Names[i], x + 77, y, 138, 20, WorldPanel.Paper, TextAnchor.MiddleLeft);
                 _values[i] = _panel.Label("", x + 285, y, 153, 23, WorldPanel.Mint);
                 Button(2 * i, "−", x + 179, y, 54);
                 Button(2 * i + 1, "+", x + 391, y, 54);
