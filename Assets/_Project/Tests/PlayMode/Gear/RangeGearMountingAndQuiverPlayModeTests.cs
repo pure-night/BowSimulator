@@ -211,8 +211,10 @@ namespace BowSimulator.Tests.PlayMode.Gear
             {
                 yield return null;
 
-                HandFrameInput left = HandFrameInput.CreateConnected(rig.HeadCenter + new Vector3(-0.35f, -0.3f, 0.35f), Quaternion.identity, 0f);
-                HandFrameInput right = HandFrameInput.CreateConnected(rig.HeadCenter + new Vector3(0.35f, -0.3f, 0.35f), Quaternion.identity, 0f);
+                Vector3 leftRestPos = rig.HeadCenter + new Vector3(-0.35f, -0.3f, 0.35f);
+                Vector3 rightRestPos = rig.HeadCenter + new Vector3(0.35f, -0.3f, 0.35f);
+                HandFrameInput left = HandFrameInput.CreateConnected(leftRestPos, Quaternion.identity, 0f);
+                HandFrameInput right = HandFrameInput.CreateConnected(rightRestPos, Quaternion.identity, 0f);
 
                 // 1) 등 화살통 버클·몸체로 좌우 손 각 5회 벗기 (총 20회)
                 for (int handIdx = 0; handIdx < 2; handIdx++)
@@ -223,13 +225,14 @@ namespace BowSimulator.Tests.PlayMode.Gear
                         bool useBuckle = mode == 0;
                         for (int rep = 0; rep < 5; rep++)
                         {
-                            // 화살통을 등에 장착
+                            // 화살통을 등에 장착 (직전 반복에서 반대 손이 쥐고 있던 경우 그 손으로 장착)
                             if (rig.Gear.QuiverLocation == GearLocation.OnRack)
                             {
                                 rig.GrabQuiverFromRack(side, ref left, ref right);
                             }
 
-                            if (side == HandSide.Left)
+                            HandSide mountHand = rig.Gear.QuiverHeldHand ?? side;
+                            if (mountHand == HandSide.Left)
                             {
                                 left.Position = rig.Slots.Center(BodySlots.Back);
                                 left.GripValue = 0f;
@@ -243,6 +246,18 @@ namespace BowSimulator.Tests.PlayMode.Gear
                             rig.Step(ref left, ref right);
                             Assert.AreEqual(GearLocation.Mounted, rig.Gear.QuiverLocation);
                             Assert.AreEqual(BodySlots.Back, rig.Gear.QuiverSlot);
+
+                            // 반대 손은 중립 위치로 복귀시켜 탈착 고리 판정에 간섭하지 않도록 유지
+                            if (side == HandSide.Left)
+                            {
+                                right.Position = rightRestPos;
+                                right.GripValue = 0f;
+                            }
+                            else
+                            {
+                                left.Position = leftRestPos;
+                                left.GripValue = 0f;
+                            }
 
                             Vector3 detachPos = useBuckle
                                 ? rig.Slots.World(rig.EquipmentProfile.Buckle)
@@ -330,9 +345,13 @@ namespace BowSimulator.Tests.PlayMode.Gear
                 WeaponFrameOutput nocked = rig.Step(ref left, ref right);
                 Assert.IsTrue(nocked.Events.HasArrowNocked);
 
-                // 걸림 중 활을 빈 허리 장착 슬롯에 넣어도 자리 빛남 없음
+                // 걸림 중 활을 빈 허리 장착 슬롯에 넣어도 자리 빛남 없음 (시위 손도 함께 이동해 H18 되찾기 미발생 유지)
                 left.Position = rig.Slots.Center(BodySlots.Left);
+                Vector3 movedRestingNock = left.Position + rig.WeaponProfile.GetLocalRestingNockPosition();
+                right.Position = movedRestingNock;
+                right.ArrowNockPosition = movedRestingNock;
                 rig.Step(ref left, ref right);
+                Assert.AreEqual(HandState.ArrowNocked, rig.Session.GetHandState(HandSide.Right));
                 Assert.AreEqual(-1, rig.Gear.HighlightedSlot, "화살이 걸린 활에는 장착 자리 빛남이 없어야 합니다.");
                 Assert.IsFalse(rig.Gear.IsBuckleDetachHintVisible);
                 Assert.IsFalse(rig.Gear.IsBodyDetachHintVisible);
