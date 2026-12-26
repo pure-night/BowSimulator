@@ -1,0 +1,209 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1001 &7412103481420352050
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: 1051483586966125089, guid: 190ce60489582424daceb145993dcfab, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1051483586966125089, guid: 190ce60489582424daceb145993dcfab, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1051483586966125089, guid: 190ce60489582424daceb145993dcfab, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1051483586966125089, guid: 190ce60489582424daceb145993dcfab, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 1051483586966125089, guid: 190ce60489582424daceb145993dcfab, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1051483586966125089, guid: 190ce60489582424daceb145993dcfab, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1051483586966125089, guid: 190ce60489582424daceb145993dcfab, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1051483586966125089, guid: 190ce60489582424daceb145993dcfab, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1051483586966125089, guid: 190ce60489582424daceb145993dcfab, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1051483586966125089, guid: 190ce60489582424daceb145993dcfab, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8356435474692952578, guid: 190ce60489582424daceb145993dcfab, type: 3}
+      propertyPath: m_Name
+      value: RangeArrow
+      objectReference: {fileID: 0}
+    - target: {fileID: 8356435474692952578, guid: 190ce60489582424daceb145993dcfab, type: 3}
+      propertyPath: m_Layer
+      value: 2
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 8356435474692952578, guid: 190ce60489582424daceb145993dcfab, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 778474355366372830}
+    - targetCorrespondingSourceObject: {fileID: 8356435474692952578, guid: 190ce60489582424daceb145993dcfab, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1889041881101795170}
+    - targetCorrespondingSourceObject: {fileID: 8356435474692952578, guid: 190ce60489582424daceb145993dcfab, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 8597645364586102793}
+    - targetCorrespondingSourceObject: {fileID: 8356435474692952578, guid: 190ce60489582424daceb145993dcfab, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 515713367645115003}
+    - targetCorrespondingSourceObject: {fileID: 8356435474692952578, guid: 190ce60489582424daceb145993dcfab, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 2634455864078601014}
+  m_SourcePrefab: {fileID: 100100000, guid: 190ce60489582424daceb145993dcfab, type: 3}
+--- !u!114 &1007793043084065824 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 7719577364654306834, guid: 190ce60489582424daceb145993dcfab, type: 3}
+  m_PrefabInstance: {fileID: 7412103481420352050}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1523642819316865072}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 032bfa409dd64e99a7e17c147102f0a9, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: BowSimulator.Runtime::BowSimulator.RangeArt.ArrowVisual
+--- !u!1 &1523642819316865072 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 8356435474692952578, guid: 190ce60489582424daceb145993dcfab, type: 3}
+  m_PrefabInstance: {fileID: 7412103481420352050}
+  m_PrefabAsset: {fileID: 0}
+--- !u!54 &778474355366372830
+Rigidbody:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1523642819316865072}
+  serializedVersion: 5
+  m_Mass: 0.03
+  m_LinearDamping: 0
+  m_AngularDamping: 0.05
+  m_CenterOfMass: {x: 0, y: 0, z: 0}
+  m_InertiaTensor: {x: 1, y: 1, z: 1}
+  m_InertiaRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ImplicitCom: 1
+  m_ImplicitTensor: 1
+  m_UseGravity: 0
+  m_IsKinematic: 1
+  m_Interpolate: 0
+  m_Constraints: 0
+  m_CollisionDetection: 2
+--- !u!136 &1889041881101795170
+CapsuleCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1523642819316865072}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 2
+  m_Radius: 0.004
+  m_Height: 0.9
+  m_Direction: 2
+  m_Center: {x: 0, y: 0, z: 0.45}
+--- !u!114 &8597645364586102793
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1523642819316865072}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a984b3c0865e41ac96e669cf5193a131, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: BowSimulator.Runtime::BowSimulator.Flight.ArrowFlightIgnoreMarker
+  _includeChildColliders: 1
+--- !u!114 &515713367645115003
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1523642819316865072}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 54a364949ca94a0082d3f6578db3d97f, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: BowSimulator.Runtime::BowSimulator.Flight.ArrowFlightController
+  _flightConfig: {fileID: 11400000, guid: 099e0722f6f2e6e4eb5cd81c499bf202, type: 2}
+  _visualRoot: {fileID: 7514970764714176531}
+  _tipPoint: {fileID: 6706521653669786330}
+  _tipLocalOffset: {x: 0, y: 0, z: 0.9}
+  _dropRigidbody: {fileID: 778474355366372830}
+  _enableDynamicRigidbodyOnDrop: 1
+  _autoDestroyOnOutOfBoundsOrTimeout: 0
+  _useManualStepping: 1
+  _selfIgnoredColliders:
+  - {fileID: 1889041881101795170}
+--- !u!114 &2634455864078601014
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1523642819316865072}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6e18e30fe98b8034a9a934d8e7882e9c, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: BowSimulator.Runtime::BowSimulator.Projectiles.RangeArrowTemplate
+  _visual: {fileID: 1007793043084065824}
+  _tip: {fileID: 6706521653669786330}
+  _dropRigidbody: {fileID: 778474355366372830}
+  _flightController: {fileID: 515713367645115003}
+  _ignoreMarker: {fileID: 8597645364586102793}
+  _colliders:
+  - {fileID: 1889041881101795170}
+  _fadeTarget: {fileID: 0}
+--- !u!4 &6706521653669786330 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 4309748241887197416, guid: 190ce60489582424daceb145993dcfab, type: 3}
+  m_PrefabInstance: {fileID: 7412103481420352050}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &7514970764714176531 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 1051483586966125089, guid: 190ce60489582424daceb145993dcfab, type: 3}
+  m_PrefabInstance: {fileID: 7412103481420352050}
+  m_PrefabAsset: {fileID: 0}

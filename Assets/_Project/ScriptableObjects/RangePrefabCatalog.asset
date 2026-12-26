@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 24ffb42bd8878a046aef2f6173c2d48c, type: 3}
+  m_Name: RangePrefabCatalog
+  m_EditorClassIdentifier: BowSimulator.Runtime::BowSimulator.Core.RangePrefabCatalog
+  _range: {fileID: 133148525979292, guid: 2f28ee8c976b0a3459ac09efd8282e90, type: 3}
+  _lateMorning: {fileID: 81769016341702868, guid: 98114a3655a530049a9cd69da2ba9e1f, type: 3}
+  _rig: {fileID: 1331587502671070869, guid: 6425286aacd2a7a4f913ef49259a01bb, type: 3}
+  _body: {fileID: 423371960920008329, guid: 6d8d1320af34c4942b6154f45d6f9eb7, type: 3}
+  _leftGlove: {fileID: 1053008518424878063, guid: f2cbf3b11de6700489d9ed07d7ecff95, type: 3}
+  _rightGlove: {fileID: 8403282606823555866, guid: d3b1274f705d26141972d745c2bb1b2c, type: 3}
+  _leftGhost: {fileID: 3212506185852025575, guid: 1629b2a8b0990104395dc4a52985761e, type: 3}
+  _rightGhost: {fileID: 7563893797987210044, guid: 2791d248b322a20498598f52ebda6cdb, type: 3}
+  _bow: {fileID: 3968568038252386528, guid: cbe97855a7e330e4baa7415cfd035080, type: 3}
+  _quiver: {fileID: 7360532570392142669, guid: d56bc9bc1728ef94793fcdf8ea18b2c8, type: 3}
+  _arrow: {fileID: 2634455864078601014, guid: 6e57c18751869ed4c9307fd9cafef7b7, type: 3}
+  _impact: {fileID: 8570211988880879947, guid: 6aa829596fe76c749b3a9cb7b3f92172, type: 3}
+  _returnRing: {fileID: 311519633923881778, guid: 59a4e87b6ea29564588fde45fa601cae, type: 3}
+  _dropWarning: {fileID: 3818774202592271012, guid: 78e731aed0e47cf438360d2b6c17db28, type: 3}
+  _teleportDenied: {fileID: 993452565478397235, guid: 97b17699fee269d4c8b56dbd35afc55d, type: 3}
+  _lockMarker: {fileID: 1757890430560535809, guid: 3a0a8ee472e53ce4089b488a0dd060df, type: 3}
