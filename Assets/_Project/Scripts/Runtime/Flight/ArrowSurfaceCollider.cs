@@ -51,7 +51,8 @@ namespace BowSimulator.Flight
             ArrowSurfaceMaterialData materialData,
             bool overrideThickness = false,
             float thicknessMeters = 0.01f,
-            Collider targetCollider = null)
+            Collider targetCollider = null,
+            bool? includeChildColliders = null)
         {
             Unbind();
             _registry = registry ?? throw new System.ArgumentNullException(nameof(registry));
@@ -59,6 +60,7 @@ namespace BowSimulator.Flight
             _overrideThickness = overrideThickness;
             _thicknessMeters = Mathf.Max(0.001f, thicknessMeters);
             _targetCollider = targetCollider;
+            if (includeChildColliders.HasValue) _includeChildColliders = includeChildColliders.Value;
 
             if (isActiveAndEnabled)
             {

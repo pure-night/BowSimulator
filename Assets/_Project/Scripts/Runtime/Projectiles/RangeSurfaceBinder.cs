@@ -56,6 +56,7 @@ namespace BowSimulator.Projectiles
             if (_materialPresets.Count != 0)
                 throw new InvalidOperationException("Range surfaces are already bound.");
             CreateMaterialPresets();
+            var owners = new HashSet<GameObject>();
             RangeSurface[] surfaces = range.GetComponentsInChildren<RangeSurface>(true);
             for (int i = 0; i < surfaces.Length; i++)
             {
@@ -78,20 +79,18 @@ namespace BowSimulator.Projectiles
                         continue;
                     }
 
-                    ArrowSurfaceCollider surfaceCollider = col.GetComponent<ArrowSurfaceCollider>();
-                    if (surfaceCollider == null)
+                    // 울타리처럼 한 물체에 상자가 여러 개여도 표지는 하나, 등록은 충돌체마다 한다.
+                    if (owners.Add(col.gameObject))
                     {
-                        surfaceCollider = col.gameObject.AddComponent<ArrowSurfaceCollider>();
-                        _owned.Add(surfaceCollider);
+                        if (!col.TryGetComponent<ArrowSurfaceCollider>(out var surfaceCollider))
+                        {
+                            surfaceCollider = col.gameObject.AddComponent<ArrowSurfaceCollider>();
+                            _owned.Add(surfaceCollider);
+                        }
+                        _bound.Add(surfaceCollider);
+                        surfaceCollider.Initialize(_registry, materialData, overrideThickness,
+                            surface.ThicknessMeters, includeChildColliders: false);
                     }
-
-                    _bound.Add(surfaceCollider);
-                    surfaceCollider.Initialize(
-                        _registry,
-                        materialData,
-                        overrideThickness: overrideThickness,
-                        thicknessMeters: surface.ThicknessMeters,
-                        targetCollider: col);
 
                     if (surface.Kind == RangeSurfaceKind.Target && surface.TargetIndex >= 0)
                     {
@@ -114,6 +113,25 @@ namespace BowSimulator.Projectiles
 
             targetIndex = -1;
             return false;
+        }
+
+        // 실제 사격장은 모든 충돌체와 5개 표적의 일대일 연결을 요구한다.
+        internal void ValidateBindings(RangeVisual range)
+        {
+            var colliders = range.GetComponentsInChildren<Collider>(true);
+            if (colliders.Length != BoundColliderCount || _colliderToTargetIndex.Count != range.TargetCount)
+                throw new InvalidOperationException("Range.SurfaceCount");
+            var seen = new bool[range.TargetCount];
+            foreach (var collider in colliders)
+            {
+                if (!_registry.TryGetSurface(collider, out _))
+                    throw new InvalidOperationException("Range.UnboundCollider " + collider.name);
+                if (!_colliderToTargetIndex.TryGetValue(collider, out int index)) continue;
+                if ((uint)index >= seen.Length || seen[index] ||
+                    collider.bounds.SqrDistance(range.GetTargetFace(index).position) > 0.000001f)
+                    throw new InvalidOperationException("Range.TargetIndex " + index);
+                seen[index] = true;
+            }
         }
 
         public static ArrowSurfaceKind MapToFlightSurfaceKind(RangeSurfaceKind kind)
@@ -208,13 +226,6 @@ namespace BowSimulator.Projectiles
         private static void CollectOwnedColliders(RangeSurface surface, List<Collider> results)
         {
             results.Clear();
-            Collider direct = surface.GetComponent<Collider>();
-            if (direct != null)
-            {
-                results.Add(direct);
-                return;
-            }
-
             Collider[] childColliders = surface.GetComponentsInChildren<Collider>(true);
             for (int i = 0; i < childColliders.Length; i++)
             {
