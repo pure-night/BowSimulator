@@ -46,6 +46,38 @@ namespace BowSimulator.Tests.PlayMode.UI
         }
 
         [Test]
+        public void C2_ScoreboardDigitHeightsAndLongestRowFitInWorldSpace()
+        {
+            var scores = new ScoreSession();
+            var board = new RangeScoreboard(_parent.transform, _font, scores);
+            var ticket = new ShotTicket();
+            scores.Launch(ticket, Vector3.zero, true);
+            Assert.IsTrue(scores.TryRecord(ticket, new TargetFace(50), Vector3.forward * 50.4f,
+                Vector2.zero, ImpactKind.Dropped));
+            Canvas.ForceUpdateCanvases();
+            int numericLabels = 0;
+            foreach (var label in _parent.GetComponentsInChildren<UnityEngine.UI.Text>())
+            {
+                if (label.text.Length == 0) continue;
+                var rect = label.rectTransform;
+                if (rect.anchoredPosition.y < 0) continue;
+                Assert.LessOrEqual(label.preferredWidth, rect.rect.width + 1f, label.text);
+                if (!char.IsDigit(label.text[0])) continue;
+                numericLabels++;
+                float minimumMeters = rect.anchoredPosition.y > 400 ? 0.16f : 0.05f;
+                const string digits = "0123456789";
+                _font.RequestCharactersInTexture(digits, label.fontSize, label.fontStyle);
+                foreach (char digit in digits)
+                {
+                    Assert.IsTrue(_font.GetCharacterInfo(digit, out var glyph, label.fontSize, label.fontStyle));
+                    Assert.GreaterOrEqual(glyph.glyphHeight * rect.lossyScale.y, minimumMeters, label.text);
+                }
+            }
+            Assert.AreEqual(5, numericLabels);
+            board.Detach();
+        }
+
+        [Test]
         public void C3_ResetRequiresOneContinuousHandAndDoesNotAcceptLateHits()
         {
             var scores = new ScoreSession();

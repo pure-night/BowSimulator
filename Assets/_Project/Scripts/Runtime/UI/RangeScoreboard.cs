@@ -57,7 +57,8 @@ namespace BowSimulator.UI
             _kind = _panel.Label("", 897, 619, 505, 60, WorldPanel.Gold, TextAnchor.MiddleRight);
             _distance = _panel.Label("", 880, 516, 540, 48, WorldPanel.Paper, TextAnchor.MiddleRight);
             string[] columns = { "번호", "표적", "실제", "점수", "표시" };
-            int[] centres = { 148, 324, 545, 745, 993 };
+            int[] centres = { 159, 339, 539, 739, 989 };
+            int[] widths = { 180, 160, 220, 160, 320 };
             for (int c = 0; c < columns.Length; c++)
                 _panel.Label(columns[c], centres[c], 370, 160, 51, WorldPanel.Mint);
             for (int i = 0; i < ScoreSession.ListCapacity; i++)
@@ -65,7 +66,7 @@ namespace BowSimulator.UI
                 int y = 287 - i * 90;
                 if (i % 2 == 0) _panel.Box(609, y, 1080, 87, WorldPanel.Field);
                 for (int c = 0; c < columns.Length; c++)
-                    _rows[i, c] = _panel.Label("", centres[c], y, c == 4 ? 292 : 166, c < 4 ? 54 : 38,
+                    _rows[i, c] = _panel.Label("", centres[c], y, widths[c], c < 4 ? 72 : 50,
                         i == 0 ? WorldPanel.Gold : WorldPanel.Paper);
             }
             _summary = _panel.Label("", -198, -697, 1890, 61, WorldPanel.Paper, TextAnchor.MiddleLeft, true);
@@ -129,6 +130,11 @@ namespace BowSimulator.UI
                 }
                 var entry = _session.Recent(i);
                 _rows[i, 0].text = entry.Number.ToString("00");
+                // Keep the digit height when the running index exceeds four digits.
+                var number = _rows[i, 0];
+                float scaleX = entry.Number < 10000 ? 1f :
+                    Mathf.Min(1f, number.rectTransform.rect.width / Mathf.Max(1f, number.preferredWidth));
+                number.rectTransform.localScale = new Vector3(scaleX, 1f, 1f);
                 _rows[i, 1].text = $"{entry.Face.Range}m";
                 _rows[i, 2].text = Decimal(entry.Distance) + "m";
                 _rows[i, 3].text = $"{entry.Points}점";
