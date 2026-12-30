@@ -27,6 +27,19 @@ namespace BowSimulator.Settings
         public event Action<RangeOption> OnChanged;
         public int this[RangeOption option] => _values[(int)option];
         public float HapticGain => this[RangeOption.Haptics] * 0.01f;
+        // Visual guide only. Keep the eleven indexed settings and scored assist mask stable.
+        public const string GuideKey = "guide.shortLine";
+        public bool ShowShortGuide { get; private set; } = true;
+
+        public void SetShortGuide(bool enabled)
+        {
+            if (ShowShortGuide == enabled) return;
+            ShowShortGuide = enabled;
+            if (_prefix == null) return;
+            PlayerPrefs.SetString(_prefix + GuideKey, enabled ? "1" : "0");
+            _saveAt = Math.Min(_saveAt, Time.realtimeSinceStartupAsDouble + 0.75);
+        }
+
         public bool HasAssist => this[RangeOption.Reticle] + this[RangeOption.Trajectory] + this[RangeOption.Impact] > 0;
         public static int Count => Options.Length;
         public static string Key(RangeOption option) => Options[(int)option].key;
@@ -34,6 +47,7 @@ namespace BowSimulator.Settings
         public RangePreferences(string prefix = "")
         {
             _prefix = prefix;
+            ShowShortGuide = prefix == null || PlayerPrefs.GetString(prefix + GuideKey, "1") != "0";
             for (int i = 0; i < Options.Length; i++)
             {
                 var rule = Options[i];

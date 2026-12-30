@@ -21,6 +21,8 @@ namespace BowSimulator.Projectiles
         private const int RingSegments = 24;
 
         private readonly GameObject _rootObject;
+        private const float GuideLength = 5.8f;
+        private readonly LineRenderer _guide;
         private readonly LineRenderer _reticleRenderer;
         private readonly LineRenderer _trajectoryRenderer;
         private readonly LineRenderer _impactRingRenderer;
@@ -67,6 +69,16 @@ namespace BowSimulator.Projectiles
                 }
             }
 
+            _guide = CreateLineRenderer("ShortGuide", _rootObject.transform, resolvedMaterial,
+                0.003f, new Color(0.72f, 0.97f, 1f, 0.60f), false);
+            _guide.positionCount = 3;
+            var gradient = new Gradient();
+            var mint = new Color(0.72f, 0.97f, 1f);
+            gradient.SetKeys(new[] { new GradientColorKey(mint, 0f), new GradientColorKey(mint, 1f) },
+                new[] { new GradientAlphaKey(0.60f, 0f), new GradientAlphaKey(0.48f, 0.65f),
+                    new GradientAlphaKey(0f, 1f) });
+            _guide.colorGradient = gradient;
+
             _reticleRenderer = CreateLineRenderer(
                 "ReticleDot",
                 _rootObject.transform,
@@ -99,7 +111,7 @@ namespace BowSimulator.Projectiles
             ArrowAimAssistOptions options,
             ArrowFlightConfig flightConfig,
             float arrowMassKg,
-            Collider[] ignoredColliders)
+            Collider[] ignoredColliders, bool showGuide)
         {
             if (_isDisposed)
             {
@@ -110,7 +122,7 @@ namespace BowSimulator.Projectiles
             if (!weapon.HasArrowNocked ||
                 weapon.IsWallBlocked ||
                 weapon.IsSafetyLocked ||
-                !options.IsAnyEnabled)
+                (!showGuide && !options.IsAnyEnabled))
             {
                 HideAll();
                 return;
@@ -125,6 +137,18 @@ namespace BowSimulator.Projectiles
             }
 
             direction.Normalize();
+
+            _guide.enabled = showGuide && weapon.DrawRatio >= BowInteractionConfig.FixedMinDrawRatio;
+            if (_guide.enabled)
+            {
+                Vector3 end = tipPosition + direction * GuideLength;
+                if (ArrowTrajectoryPredictor.TryPredictReticleHit(tipPosition, direction, GuideLength,
+                    flightConfig, out var hit, segmentCaster: _caster, selfIgnoredColliders: ignoredColliders))
+                    end = hit.HitPoint;
+                _guide.SetPosition(0, tipPosition);
+                _guide.SetPosition(1, Vector3.Lerp(tipPosition, end, 0.65f));
+                _guide.SetPosition(2, end);
+            }
 
             // 1) 조준점 (걸림·당김): 낙차 미반영 직선 첫 충돌점
             if (options.IsReticleEnabled &&
@@ -231,6 +255,7 @@ namespace BowSimulator.Projectiles
 
         public void HideAll()
         {
+            _guide.enabled = false;
             IsReticleVisible = false;
             HasReticleHit = false;
             ReticleHitPoint = Vector3.zero;

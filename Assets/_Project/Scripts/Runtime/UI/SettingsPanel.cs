@@ -10,10 +10,12 @@ namespace BowSimulator.UI
         private const int RecallBow = 22;
         private const int RecallQuiver = 23;
         private const int ClosePanel = 24;
+        private const int GuideToggle = 25;
+        private readonly Text _guideState;
         private static readonly string[] Names =
         {
             "왼손 그립", "오른손 그립", "이동 방식", "회전 방식", "최대 당김", "진동",
-            "조준점", "궤적", "예상 착탄점", "몸 불투명도", "기기 불투명도"
+            "조준점", "전체 궤적", "예상 착탄점", "몸 불투명도", "기기 불투명도"
         };
         private static readonly RangeOption[] Order =
         {
@@ -26,7 +28,7 @@ namespace BowSimulator.UI
         private readonly RangePreferences _preferences;
         private readonly WorldPanel _panel;
         private readonly Text[] _values = new Text[11];
-        private readonly Image[] _buttons = new Image[25];
+        private readonly Image[] _buttons = new Image[26];
         private readonly Text _notice;
         private readonly LineRenderer[] _lasers = new LineRenderer[2];
         private readonly bool[] _isPressed = new bool[2];
@@ -54,7 +56,10 @@ namespace BowSimulator.UI
                 Button(2 * i + 1, "+", x + 391, y, 54);
                 HandleChange(Order[i]);
             }
-            _notice = _panel.Label("", 221, -161, 400, 29, WorldPanel.Gold);
+            _buttons[GuideToggle] = _panel.Box(222, -161, 396, 56, WorldPanel.Field);
+            _guideState = _panel.Label("", 222, -161, 375, 23, WorldPanel.Mint);
+            RefreshGuide();
+            _notice = _panel.Label("", 90, 296, 340, 22, WorldPanel.Gold);
             _panel.Box(0, -211, 840, 2, WorldPanel.Field);
             Button(RecallBow, "활 부르기", -219, -276, 397);
             Button(RecallQuiver, "화살통 부르기", 219, -276, 397);
@@ -98,6 +103,9 @@ namespace BowSimulator.UI
             };
         }
 
+        private void RefreshGuide() =>
+            _guideState.text = _preferences.ShowShortGuide ? "초반 조준선   켜짐" : "초반 조준선   꺼짐";
+
         public void Notify(string text)
         {
             _notice.text = text;
@@ -134,7 +142,12 @@ namespace BowSimulator.UI
                     int action = leftSelect && !_isPressed[0] && first >= 0 ? first :
                         rightSelect && !_isPressed[1] ? second : -1;
                     if (action == ClosePanel) _panel.Root.gameObject.SetActive(false);
-                    else if (action >= RecallBow) OnRecall?.Invoke(action == RecallBow);
+                    else if (action == GuideToggle)
+                {
+                    _preferences.SetShortGuide(!_preferences.ShowShortGuide);
+                    RefreshGuide();
+                }
+                else if (action >= RecallBow) OnRecall?.Invoke(action == RecallBow);
                     else if (action >= 0) _preferences.Adjust(Order[action / 2], action % 2 == 0 ? -1 : 1);
                 }
             }

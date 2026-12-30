@@ -151,7 +151,7 @@ namespace BowSimulator.Projectiles
                 }
 
                 _pool = new PoolManager(_hostObject.transform, template, arrowPrefab, caster,
-                    _flightConfig, useManualStep, HandleArrowImpact, viewer);
+                    _flightConfig, useManualStep, HandleArrowImpact, viewer, lineMaterial);
                 _pool.Prewarm(initialArrowCount);
 
                 _fieldManager = _hostObject.AddComponent<FieldArrowManager>();
@@ -353,7 +353,7 @@ namespace BowSimulator.Projectiles
                 assistOptions,
                 _flightConfig,
                 assistArrowMassKg,
-                ignoredColliders: null);
+                ignoredColliders: null, showGuide: _settings?.ShowShortGuide ?? true);
         }
 
         /// <summary>
@@ -631,6 +631,7 @@ namespace BowSimulator.Projectiles
                 BindActiveId(instance, launchedId);
             }
 
+            instance.StartTrail();
             OnArrowLaunched?.Invoke(launchedId, launchParams);
             return launchedId;
         }

@@ -16,6 +16,7 @@ namespace BowSimulator.Projectiles
         private readonly Action<RangeArrowInstance, ArrowImpactInfo> _onImpact;
         private readonly Action<ArrowImpactInfo> _impactHandler;
 
+        private readonly TrailRenderer _trail;
         private bool _isBlendActive;
         private float _blendElapsed;
         private float _blendDuration;
@@ -39,7 +40,7 @@ namespace BowSimulator.Projectiles
             ArrowFlightConfig flightConfig,
             bool useManualStep,
             int instanceIndex,
-            Action<RangeArrowInstance, ArrowImpactInfo> onImpact)
+            Action<RangeArrowInstance, ArrowImpactInfo> onImpact, Material line)
         {
             _onImpact = onImpact;
             _impactHandler = HandleAnyImpact;
@@ -64,11 +65,40 @@ namespace BowSimulator.Projectiles
                 enableDynamicRigidbodyOnDrop: true,
                 autoDestroyOnOutOfBoundsOrTimeout: false);
 
+            _trail = arrow.Tip.gameObject.AddComponent<TrailRenderer>();
+            _trail.emitting = false;
+            _trail.time = 0.22f;
+            _trail.minVertexDistance = 0.025f;
+            _trail.startWidth = 0.009f;
+            _trail.endWidth = 0.001f;
+            _trail.startColor = new Color(1f, 0.88f, 0.48f, 0.76f);
+            _trail.endColor = new Color(1f, 0.75f, 0.36f, 0f);
+            _trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            _trail.receiveShadows = false;
+            _trail.sharedMaterial = line;
+            FlightController.OnFlightEnded += StopTrail;
             FlightController.OnAnyImpact += _impactHandler;
+        }
+
+        public void StartTrail()
+        {
+            // Launch has already placed the tip. Never join this shot to an old pose.
+            ClearTrail();
+            _trail.emitting = true;
+            _trail.AddPosition(_trail.transform.position);
+        }
+
+        private void StopTrail(ArrowFlightEndInfo end) => _trail.emitting = false;
+
+        private void ClearTrail()
+        {
+            _trail.emitting = false;
+            _trail.Clear();
         }
 
         public void ActivateForUse()
         {
+            ClearTrail();
             IsInUse = true;
             ArrowId = 0;
             ClearPoseBlend();
@@ -82,6 +112,7 @@ namespace BowSimulator.Projectiles
 
         public void ReleaseToPool()
         {
+            ClearTrail();
             IsInUse = false;
             ArrowId = 0;
             ClearPoseBlend();
@@ -156,6 +187,7 @@ namespace BowSimulator.Projectiles
         {
             if (FlightController != null)
             {
+                FlightController.OnFlightEnded -= StopTrail;
                 FlightController.OnAnyImpact -= _impactHandler;
             }
 
