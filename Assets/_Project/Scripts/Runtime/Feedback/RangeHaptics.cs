@@ -14,6 +14,8 @@ namespace BowSimulator.Feedback
         {
             var action = frame.Events;
             var bow = frame.Weapon;
+            if (action.HasLeftTargetPulse) Touch(HandSide.Left, now);
+            if (action.HasRightTargetPulse) Touch(HandSide.Right, now);
             if (action.LeftGrabbedKind == GrabCandidateKind.WornQuiverArrow)
                 _mixer.TakeArrow(true, now);
             if (action.RightGrabbedKind == GrabCandidateKind.WornQuiverArrow)

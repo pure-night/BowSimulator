@@ -28,6 +28,11 @@ namespace BowSimulator.Weapons
         public float StringReturnDurationSeconds;
         public bool ShouldPauseLocomotion;
 
+        public bool HasLeftTargetPulse;
+        public bool HasRightTargetPulse;
+        public bool IsLeftRemoteGrab;
+        public bool IsRightRemoteGrab;
+
         public GrabCandidateKind LeftGrabbedKind;
         public int LeftGrabbedTargetId;
         public GrabCandidateKind RightGrabbedKind;

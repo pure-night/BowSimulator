@@ -18,6 +18,8 @@ namespace BowSimulator.Weapons
         private readonly HandState[] _handStates = new HandState[2];
         private readonly Vector3[] _prevVirtualHandPositions = new Vector3[2];
         private readonly Quaternion[] _prevVirtualHandRotations = { Quaternion.identity, Quaternion.identity };
+        internal const float RemoteGrabSeconds = 0.18f;
+        private readonly float[] _remoteTravel = new float[2];
         private readonly bool[] _hasTrackedOrigin = new bool[2];
         private readonly bool[] _hasPrevVirtualHand = new bool[2];
         private readonly bool[] _wasHandLocked = new bool[2];
@@ -127,6 +129,7 @@ namespace BowSimulator.Weapons
                 _trackingMonitors[i] = new HandTrackingMonitor();
                 _ghostTrackers[i].Reset();
                 _handStates[i] = HandState.Empty;
+                _remoteTravel[i] = 0f;
                 _hasTrackedOrigin[i] = _hasPrevVirtualHand[i] = false;
                 _wasHandLocked[i] = false;
                 _prevTrackingStates[i] = TrackingState.Normal;
@@ -180,7 +183,7 @@ namespace BowSimulator.Weapons
             }
         }
 
-        private void CheckHandOrigin(int index, in HandFrameInput hand)
+        private void CheckHandOrigin(int index, in HandFrameInput hand, in WeaponFrameInput frame)
         {
             if (!hand.IsConnected || !hand.HasValidRotation || !hand.HasValidButtons ||
                 (!hand.HasValidPosition && !hand.HasEstimatedPosition))
@@ -191,7 +194,7 @@ namespace BowSimulator.Weapons
 
             // Estimates before the first tracked sample cannot establish a sweep origin.
             if (_hasTrackedOrigin[index]) return;
-            _trackingMonitors[index].RebasePosition(hand.Position);
+            _trackingMonitors[index].RebasePosition(hand.Position, frame.HeadCenterPosition, frame.HeadRotation);
             _prevVirtualHandPositions[index] = hand.Position;
             _hasPrevVirtualHand[index] = false;
             _hasTrackedOrigin[index] = hand.HasValidPosition;
@@ -222,8 +225,8 @@ namespace BowSimulator.Weapons
             bool isRightActiveLoaded = IsHandInBuffer(HandSide.Right, activeHandCount);
 
             // Stage 1: Connection & tracking update (§1.4 #1, §6.3)
-            CheckHandOrigin(0, in input.LeftHand);
-            CheckHandOrigin(1, in input.RightHand);
+            CheckHandOrigin(0, in input.LeftHand, in input);
+            CheckHandOrigin(1, in input.RightHand, in input);
             _trackingMonitors[0].Update(
                 in input.LeftHand,
                 input.HeadCenterPosition,
@@ -358,6 +361,10 @@ namespace BowSimulator.Weapons
             events.ShouldPauseLocomotion = _safetyLockController.HasAnyGlobalOrHandLock
                 || _safetyLockController.IsWeaponLocked;
             if (Motion != null) AdvanceRig(ref input, events.ShouldPauseLocomotion);
+            events.HasLeftTargetPulse = input.LeftHand.HasTargetPulse;
+            events.HasRightTargetPulse = input.RightHand.HasTargetPulse;
+            for (int i = 0; i < 2; i++)
+                _remoteTravel[i] = _handStates[i] == HandState.Empty ? 0f : Mathf.Max(0f, _remoteTravel[i] - dt);
 
             // Stage 4: Two-hand alignment, draw calculation & wall blocking (§1.4 #4, §2.5, §3.4)
             hasBowInHand = TryGetBowHand(out bowHand);
@@ -1438,12 +1445,29 @@ namespace BowSimulator.Weapons
                     out rightDist);
             }
 
+            // Direct contact (including handoff, string and quiver) always wins.
+            bool leftRemote = leftWantsGrab && !hasLeftCand && input.LeftHand.RemoteTarget.HasValue;
+            bool rightRemote = rightWantsGrab && !hasRightCand && input.RightHand.RemoteTarget.HasValue;
+            if (leftRemote)
+            {
+                leftCand = input.LeftHand.RemoteTarget.Value;
+                leftDist = Vector3.Distance(input.LeftHand.Position, leftCand.CenterPosition);
+                hasLeftCand = true;
+            }
+            if (rightRemote)
+            {
+                rightCand = input.RightHand.RemoteTarget.Value;
+                rightDist = Vector3.Distance(input.RightHand.Position, rightCand.CenterPosition);
+                hasRightCand = true;
+            }
+
             if (hasLeftCand && hasRightCand
                 && leftCand.Kind == rightCand.Kind
                 && leftCand.TargetId == rightCand.TargetId)
             {
                 float diff = Mathf.Abs(leftDist - rightDist);
-                if (diff <= _config.SimultaneousGrabTieToleranceMeters || rightDist < leftDist)
+                if (leftRemote != rightRemote ? leftRemote :
+                    diff <= _config.SimultaneousGrabTieToleranceMeters || rightDist < leftDist)
                 {
                     hasLeftCand = false;
                     _handStates[0] = HandState.WaitingForNewPress;
@@ -1459,11 +1483,15 @@ namespace BowSimulator.Weapons
 
             if (hasLeftCand)
             {
+                events.IsLeftRemoteGrab = leftRemote;
+                if (leftRemote) _remoteTravel[0] = RemoteGrabSeconds;
                 ApplyGrab(HandSide.Left, leftCand, ref events);
             }
 
             if (hasRightCand)
             {
+                events.IsRightRemoteGrab = rightRemote;
+                if (rightRemote) _remoteTravel[1] = RemoteGrabSeconds;
                 ApplyGrab(HandSide.Right, rightCand, ref events);
             }
 
@@ -1472,6 +1500,7 @@ namespace BowSimulator.Weapons
                 && !_loadingProcedure.HasLoadedProjectile
                 && _renockCooldownRemaining <= 1e-6f
                 && !anyActiveTeleportAiming
+                && _remoteTravel[0] <= 0f && _remoteTravel[1] <= 0f
                 && TryGetBowHand(out HandSide activeBowHand))
             {
                 HandSide oppositeHand = activeBowHand == HandSide.Left ? HandSide.Right : HandSide.Left;

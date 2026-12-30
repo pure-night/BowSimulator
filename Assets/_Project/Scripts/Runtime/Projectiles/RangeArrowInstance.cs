@@ -16,7 +16,10 @@ namespace BowSimulator.Projectiles
         private readonly Action<RangeArrowInstance, ArrowImpactInfo> _onImpact;
         private readonly Action<ArrowImpactInfo> _impactHandler;
 
+        private const float TrailSeconds = 0.22f;
+        private static readonly Color TrailColor = new Color(1f, 0.88f, 0.48f, 0.76f);
         private readonly TrailRenderer _trail;
+        private float _fadeRemaining;
         private bool _isBlendActive;
         private float _blendElapsed;
         private float _blendDuration;
@@ -67,11 +70,11 @@ namespace BowSimulator.Projectiles
 
             _trail = arrow.Tip.gameObject.AddComponent<TrailRenderer>();
             _trail.emitting = false;
-            _trail.time = 0.22f;
+            _trail.time = TrailSeconds;
             _trail.minVertexDistance = 0.025f;
             _trail.startWidth = 0.009f;
             _trail.endWidth = 0.001f;
-            _trail.startColor = new Color(1f, 0.88f, 0.48f, 0.76f);
+            _trail.startColor = TrailColor;
             _trail.endColor = new Color(1f, 0.75f, 0.36f, 0f);
             _trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             _trail.receiveShadows = false;
@@ -84,15 +87,37 @@ namespace BowSimulator.Projectiles
         {
             // Launch has already placed the tip. Never join this shot to an old pose.
             ClearTrail();
+            _trail.startColor = TrailColor;
             _trail.emitting = true;
             _trail.AddPosition(_trail.transform.position);
         }
 
-        private void StopTrail(ArrowFlightEndInfo end) => _trail.emitting = false;
+        private void StopTrail(ArrowFlightEndInfo end)
+        {
+            _trail.AddPosition(end.FinalTipPosition);
+            _trail.emitting = false;
+            _fadeRemaining = TrailSeconds;
+        }
+
+        // Explicitly fade the newest vertex too, including when the trail is culled.
+        public void FadeTrail(float dt)
+        {
+            if (_fadeRemaining <= 0f) return;
+            _fadeRemaining -= dt;
+            if (_fadeRemaining <= 0f)
+            {
+                ClearTrail();
+                return;
+            }
+            Color color = TrailColor;
+            color.a *= _fadeRemaining / TrailSeconds;
+            _trail.startColor = color;
+        }
 
         private void ClearTrail()
         {
             _trail.emitting = false;
+            _fadeRemaining = 0f;
             _trail.Clear();
         }
 

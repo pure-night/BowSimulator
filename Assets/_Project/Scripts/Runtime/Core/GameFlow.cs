@@ -27,6 +27,11 @@ namespace BowSimulator.Core
         private UIManager _ui;
         private InputManager _input;
         private RangeTravel _travel;
+        private RemoteGrab _leftPickup;
+        private RemoteGrab _rightPickup;
+        private Pose _leftAim;
+        private Pose _rightAim;
+        private bool _isReserved;
         private HandBridge _leftBridge;
         private HandBridge _rightBridge;
         private Transform _tracking;
@@ -94,6 +99,10 @@ namespace BowSimulator.Core
                 _ui = new UIManager(scene.Root, _eyes, scene.Range, scene.Bow, _travel, Gear,
                     _leftBridge, _rightBridge, scene.Denied, scene.Padlock, scene.Config.Panel,
                     scene.Config.Movement.BodyRadius, Score, _preferences);
+                _leftPickup = new RemoteGrab(scene.Root, scene.Config.Guide, caster, Gear, Arrows,
+                    scene.Bow.transform, scene.Quiver.transform, HandSide.Left);
+                _rightPickup = new RemoteGrab(scene.Root, scene.Config.Guide, caster, Gear, Arrows,
+                    scene.Bow.transform, scene.Quiver.transform, HandSide.Right);
                 _travel.OnPrepare += Prepare;
                 _ui.OnRecallRequested += HandleRecall;
                 _preferences.OnChanged += HandleOption;
@@ -156,11 +165,16 @@ namespace BowSimulator.Core
                 _leftBridge.ToWorld(in left, _tracking, isReserved),
                 _rightBridge.ToWorld(in right, _tracking, isReserved),
                 WeaponFrameInput.ComputeHeadCenter(eyes.position, eyes.rotation), eyes.rotation);
+            _leftAim = leftAim;
+            _rightAim = rightAim;
+            _isReserved = isReserved;
             frame.IsSettingsMenuOpen = _ui.IsOpen;
             frame.IsSystemOverlayActive = !canPlay;
             _travel.Sample(left.Stick, right.Stick, right.IsStickPressed,
                 _preferences[RangeOption.MoveMode], _preferences[RangeOption.TurnMode] == 1);
             var output = _weapon.StepFrame(in frame);
+            if (output.LeftHand.State != HandState.Empty) _leftPickup.Clear();
+            if (output.RightHand.State != HandState.Empty) _rightPickup.Clear();
             _equipment.Apply(in output, dt);
             _projectiles.Apply(in output);
             _travel.Finish(in output, World(rightAim), canRight);
@@ -174,6 +188,13 @@ namespace BowSimulator.Core
             _equipment.Follow(in frame, _travel.Turn);
             PrepareHand(HandSide.Left, ref frame.LeftHand, _leftBridge);
             PrepareHand(HandSide.Right, ref frame.RightHand, _rightBridge);
+            var session = _weapon.Session;
+            bool allowed = !_isReserved && !isPaused && session.CanRemoveWornQuiver &&
+                !frame.RightHand.IsTeleportStartRequested;
+            _leftPickup.Prepare(ref frame.LeftHand, World(_leftAim).forward, frame.CurrentTime,
+                allowed && session.GetHandState(HandSide.Left) == HandState.Empty);
+            _rightPickup.Prepare(ref frame.RightHand, World(_rightAim).forward, frame.CurrentTime,
+                allowed && session.GetHandState(HandSide.Right) == HandState.Empty);
         }
 
         private void PrepareHand(HandSide side, ref HandFrameInput hand, HandBridge bridge)
@@ -187,6 +208,8 @@ namespace BowSimulator.Core
             if (_isDisposed) return;
             _isPaused = isPaused;
             if (!isPaused) return;
+            _leftPickup?.Clear();
+            _rightPickup?.Clear();
             _input?.StopHaptics();
             Save();
         }
@@ -203,6 +226,8 @@ namespace BowSimulator.Core
             if (_preferences != null) _preferences.OnChanged -= HandleOption;
             if (_travel != null) _travel.OnPrepare -= Prepare;
             if (_ui != null) _ui.OnRecallRequested -= HandleRecall;
+            _leftPickup?.Dispose();
+            _rightPickup?.Dispose();
             _ui?.Dispose();
             _projectiles?.Dispose();
             _equipment?.Dispose();

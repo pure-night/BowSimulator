@@ -584,11 +584,11 @@ namespace BowSimulator.Gear
             // 1. 활 집기/넘기기
             if (IsBowGrabKind(ev.LeftGrabbedKind))
             {
-                TransitionBowToHeld(HandSide.Left);
+                TransitionBowToHeld(HandSide.Left, ev.IsLeftRemoteGrab);
             }
             else if (IsBowGrabKind(ev.RightGrabbedKind))
             {
-                TransitionBowToHeld(HandSide.Right);
+                TransitionBowToHeld(HandSide.Right, ev.IsRightRemoteGrab);
             }
 
             // 2. 활 장착 또는 낙하
@@ -604,11 +604,11 @@ namespace BowSimulator.Gear
             // 3. 화살통 집기
             if (IsQuiverGrabKind(ev.LeftGrabbedKind))
             {
-                TransitionQuiverToHeld(HandSide.Left);
+                TransitionQuiverToHeld(HandSide.Left, ev.IsLeftRemoteGrab);
             }
             else if (IsQuiverGrabKind(ev.RightGrabbedKind))
             {
-                TransitionQuiverToHeld(HandSide.Right);
+                TransitionQuiverToHeld(HandSide.Right, ev.IsRightRemoteGrab);
             }
 
             // 4. 화살통 장착 또는 낙하
@@ -653,7 +653,7 @@ namespace BowSimulator.Gear
             }
         }
 
-        private void TransitionBowToHeld(HandSide hand)
+        private void TransitionBowToHeld(HandSide hand, bool isRemote = false)
         {
             _bowLocation = GearLocation.Held;
             _bowHeldHand = hand;
@@ -662,7 +662,7 @@ namespace BowSimulator.Gear
             _bow.transform.localScale = _bowBaseScale;
             SetBowPhysics(isDynamic: false, Vector3.zero);
             SetBowCollidersEnabled(false);
-            BeginBowBlend(_profile.MountDuration);
+            BeginBowBlend(isRemote ? WeaponExecutionSession.RemoteGrabSeconds : _profile.MountDuration);
         }
 
         private void TransitionBowToMounted(int slot)
@@ -691,7 +691,7 @@ namespace BowSimulator.Gear
             SetBowPhysics(isDynamic: true, velocity);
         }
 
-        private void TransitionQuiverToHeld(HandSide hand)
+        private void TransitionQuiverToHeld(HandSide hand, bool isRemote = false)
         {
             _quiverLocation = GearLocation.Held;
             _quiverHeldHand = hand;
@@ -701,7 +701,7 @@ namespace BowSimulator.Gear
             _quiver.SetMount(QuiverMount.Free);
             SetQuiverPhysics(isDynamic: false, Vector3.zero);
             SetQuiverCollisionEnabled(false);
-            BeginQuiverBlend(_profile.MountDuration);
+            BeginQuiverBlend(isRemote ? WeaponExecutionSession.RemoteGrabSeconds : _profile.MountDuration);
         }
 
         private void TransitionQuiverToMounted(int slot)

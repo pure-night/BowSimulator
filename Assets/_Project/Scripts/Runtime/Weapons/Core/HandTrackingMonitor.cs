@@ -41,9 +41,10 @@ namespace BowSimulator.Weapons
         public bool HasConfirmedOnce => _hasConfirmedOnce;
 
         // A tracking-space jump is not travel through the scene. Keep lock timers intact.
-        internal void RebasePosition(Vector3 position)
+        internal void RebasePosition(Vector3 position, Vector3 head, Quaternion rotation)
         {
             _resolvedPosition = position;
+            _occludedLocalToHead = Quaternion.Inverse(rotation) * (position - head);
             _isBlendingPosition = false;
             _hasPreviousEstimatedPosition = false;
         }

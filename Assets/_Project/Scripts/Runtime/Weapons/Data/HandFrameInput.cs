@@ -33,6 +33,8 @@ namespace BowSimulator.Weapons
         public bool IsTeleportStartRequested;
 
         public IReadOnlyList<GrabCandidate> GrabCandidates;
+        internal GrabCandidate? RemoteTarget;
+        internal bool HasTargetPulse;
 
         public static HandFrameInput CreateConnected(
             Vector3 position,

@@ -314,6 +314,9 @@ namespace BowSimulator.Projectiles
                 return;
             }
 
+            if (!_useManualStep)
+                foreach (var pair in _activeById) pair.Value.FadeTrail(Time.deltaTime);
+
             float poseDt = _useManualStep ? 0.0125f : Time.deltaTime;
 
             // 1) 같은 프레임 실제 발사 (§1.4 #5, §3.7)
@@ -334,8 +337,8 @@ namespace BowSimulator.Projectiles
             SyncHeldArrowRelease(HandSide.Right, in frame.RightHand, in frame.Events);
 
             // 5) 새 쥐기 적용 (화살통 꺼내기, 떨어진 화살 즉시 회수, 박힌 화살 뽑기 시작)
-            ProcessGrabEvent(HandSide.Left, frame.Events.LeftGrabbedKind, frame.Events.LeftGrabbedTargetId, in frame.LeftHand);
-            ProcessGrabEvent(HandSide.Right, frame.Events.RightGrabbedKind, frame.Events.RightGrabbedTargetId, in frame.RightHand);
+            ProcessGrabEvent(HandSide.Left, frame.Events.LeftGrabbedKind, frame.Events.LeftGrabbedTargetId, in frame.LeftHand, frame.Events.IsLeftRemoteGrab);
+            ProcessGrabEvent(HandSide.Right, frame.Events.RightGrabbedKind, frame.Events.RightGrabbedTargetId, in frame.RightHand, frame.Events.IsRightRemoteGrab);
 
             // 6) 화살 걸기(H11) 또는 걸쇠 무기 장전(F2) 동기화
             SyncNockArrow(in frame);
@@ -371,6 +374,7 @@ namespace BowSimulator.Projectiles
             foreach (KeyValuePair<int, RangeArrowInstance> kvp in _activeById)
             {
                 RangeArrowInstance inst = kvp.Value;
+                if (_useManualStep) inst.FadeTrail(deltaTime);
                 if (inst != null && inst.FlightController != null && inst.FlightController.IsFlying)
                 {
                     _stepScratch.Add(kvp.Key);
@@ -472,6 +476,25 @@ namespace BowSimulator.Projectiles
                 instance.VisualRoot);
             BindActiveId(instance, id);
             return id;
+        }
+
+        internal bool TryGetDropped(int id, out Transform root)
+        {
+            root = null;
+            if (!_fieldManager.TryGetArrowSnapshot(id, out var arrow) || arrow.State != FieldArrowState.Dropped)
+                return false;
+            root = arrow.VisualRoot;
+            return root != null;
+        }
+
+        internal void ScanDropped(Core.RemoteGrab scan)
+        {
+            foreach (var pair in _activeById)
+            {
+                if (!TryGetDropped(pair.Key, out var root)) continue;
+                pair.Value.FlightController.GetShaftSegmentWorld(ArrowVisual.LengthMeters, out var a, out var b);
+                scan.Consider(GrabCandidateKind.DroppedArrow, pair.Key, root, a, b, 0.006f);
+            }
         }
 
         public int GetHeldArrowId(HandSide side) => _heldArrowId[(int)side];
@@ -753,7 +776,7 @@ namespace BowSimulator.Projectiles
             HandSide side,
             GrabCandidateKind kind,
             int targetId,
-            in HandVisualState hand)
+            in HandVisualState hand, bool isRemote)
         {
             int idx = (int)side;
 
@@ -789,7 +812,7 @@ namespace BowSimulator.Projectiles
                         {
                             inst.Ticket.End();
                             inst.Visual?.ResetVisual();
-                            inst.StartPoseBlendFromCurrent(DefaultHandAlignSeconds);
+                            inst.StartPoseBlendFromCurrent(isRemote ? WeaponExecutionSession.RemoteGrabSeconds : DefaultHandAlignSeconds);
                         }
                     }
 
