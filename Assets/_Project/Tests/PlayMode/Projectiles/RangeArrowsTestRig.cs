@@ -153,6 +153,7 @@ namespace BowSimulator.Tests.PlayMode.Projectiles
             if (RootObject) RootObject.SetActive(false);
             Arrows?.Dispose();
 
+            PlayerPrefs.DeleteKey(_prefsPrefix + RangePreferences.GuideKey);
             for (int i = 0; i < RangePreferences.Count; i++)
             {
                 PlayerPrefs.DeleteKey(_prefsPrefix + RangePreferences.Key((RangeOption)i));

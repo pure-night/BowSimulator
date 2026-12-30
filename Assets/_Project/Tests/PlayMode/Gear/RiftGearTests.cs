@@ -33,6 +33,74 @@ namespace BowSimulator.Tests.PlayMode.Gear
             _rig = null;
         }
 
+        [TestCase(-0.38f, 0.18f, 0.08f, false, false)]
+        [TestCase(0.38f, 0.18f, 0.08f, false, false)]
+        [TestCase(0f, -0.12f, -0.36f, false, false)]
+        [TestCase(-0.39f, -0.10f, -0.28f, true, false)]
+        [TestCase(0.39f, -0.10f, -0.28f, true, true)]
+        public void BackEntryShowsRingPulsesOnceAndMounts(float x, float y, float z, bool hidden, bool estimate)
+        {
+            _rig.GrabQuiverFromRack(HandSide.Right, ref _left, ref _right);
+            _right.Position = _rig.Slots.World(new Vector3(x, y, z));
+            Step();
+            Assert.AreEqual(HandSide.Right, _rig.Gear.BackMountFeedback);
+            _right.HasValidPosition = !hidden;
+            _right.HasEstimatedPosition = estimate;
+            if (hidden) _right.Position = _rig.Slots.World(new Vector3(x, 0.23f, 0.08f));
+            Step();
+            Assert.IsNull(_rig.Gear.BackMountFeedback);
+            Assert.IsTrue(_rig.Gear.IsSlotHighlighted(BodySlots.Back, out bool occupied));
+            Assert.IsFalse(occupied);
+            _right.GripValue = 0f;
+            Step();
+            Assert.AreEqual(GearLocation.Mounted, _rig.Gear.QuiverLocation);
+            Assert.AreEqual(BodySlots.Back, _rig.Gear.QuiverSlot);
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        [TestCase(3)]
+        public void OriginResetNeverSweepsThroughRackButWalkingStillBlocks(int transition)
+        {
+            var rack = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            try
+            {
+                rack.transform.position = new Vector3(-2f, 1f, -3f);
+                rack.transform.localScale = new Vector3(1f, 1f, 0.1f);
+                Physics.SyncTransforms();
+                var session = new WeaponExecutionSession(_rig.WeaponProfile, _rig.InteractionConfig,
+                    obstacleQuery: new PhysicsWeaponObstacleQuery());
+                var far = new Vector3(-2f, 1f, -2f);
+                var near = new Vector3(-2f, 1f, -3.85f);
+                var hand = HandFrameInput.CreateConnected(far, Quaternion.identity);
+                WeaponFrameOutput Frame() => session.Step(WeaponFrameInput.CreateDefault(0.0125f, 1, hand, hand));
+                if (transition != 1) Frame();
+                if (transition == 0) session.ResetHandOrigins();
+                else
+                {
+                    hand.IsConnected = transition == 3;
+                    hand.HasValidPosition = false;
+                    Frame();
+                    hand.IsConnected = true;
+                    hand.HasEstimatedPosition = true;
+                    Frame();
+                }
+                hand = HandFrameInput.CreateConnected(near, Quaternion.identity);
+                var first = Frame();
+                Assert.AreEqual(near, first.LeftHand.VirtualPosition);
+                Assert.AreEqual(near, first.RightHand.VirtualPosition);
+                for (int i = 0; i < 40; i++) Frame();
+                hand.Position = far;
+                Assert.Less(Frame().RightHand.VirtualPosition.z, -3f);
+            }
+            finally
+            {
+                rack.SetActive(false);
+                Object.Destroy(rack);
+            }
+        }
+
         private WeaponFrameOutput Step() => _rig.Step(ref _left, ref _right);
 
         [TestCase(HandSide.Left)]

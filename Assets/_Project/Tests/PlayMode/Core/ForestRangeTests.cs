@@ -86,6 +86,202 @@ namespace BowSimulator.Tests.PlayMode.Core
             return _game.Tick(in left,in right,leftPose,rightPose,true,_now,dt);
         }
 
+        private static readonly Vector3 PickupOrigin = new Vector3(-4f, 1.3f, -1f);
+        private static readonly Vector3 OtherPalm = new Vector3(-4.6f, 1.3f, -1f);
+
+        private int DropAhead(float distance = 2f) => _game.Arrows.SpawnDroppedArrowForTest(
+            PickupOrigin + Vector3.forward * distance - Vector3.right * 0.3f, Quaternion.Euler(0, 90, 0));
+
+        private LineRenderer PickupLine(string name) =>
+            _game.transform.Find("RuntimeRoot/PickupRayRight" + name).GetComponent<LineRenderer>();
+
+        private WeaponFrameOutput Aim(bool trigger, float grip = 0f) =>
+            Step(OtherPalm, PickupOrigin, 0f, grip, isClick: trigger);
+
+        [TestCase(GripMode.Hold)]
+        [TestCase(GripMode.Toggle)]
+        public void PickupRayPulseAndFlightToPalm(GripMode mode)
+        {
+            _options.Set(RangeOption.RightGrip, (int)mode);
+            int id = DropAhead();
+            Aim(false);
+            Assert.IsFalse(PickupLine("").enabled);
+            var acquired = Aim(true);
+            Assert.IsTrue(acquired.Events.HasRightTargetPulse);
+            Assert.IsTrue(PickupLine("").enabled);
+            Assert.IsTrue(PickupLine("/PickupHighlightRight").enabled);
+            Assert.AreEqual(PickupOrigin, PickupLine("").GetPosition(0));
+            Assert.That(PickupLine("").GetPosition(1).z, Is.EqualTo(PickupOrigin.z + 2f).Within(0.001f));
+            var mixer = new Feedback.RangeHaptics();
+            Assert.Greater(mixer.Evaluate(acquired, _now, 0.0125f, 1f).y, 0f);
+            Assert.IsFalse(Aim(true).Events.HasRightTargetPulse);
+            Assert.IsTrue(Aim(true, 1f).Events.IsRightRemoteGrab);
+            Assert.AreEqual(id, _game.Arrows.GetHeldArrowId(HandSide.Right));
+            Assert.IsFalse(PickupLine("").enabled);
+            Assert.IsFalse(PickupLine("/PickupHighlightRight").enabled);
+            _game.Arrows.TryGetArrowInstance(id, out var root, out _, out _);
+            for (int i = 0; i < 6; i++) Aim(true, 1f);
+            Assert.That(Vector3.Distance(root.position, PickupOrigin), Is.InRange(0.7f, 1.4f));
+            for (int i = 0; i < 9; i++) Aim(true, 1f);
+            Assert.Less(Vector3.Distance(root.position, PickupOrigin), 0.001f);
+            var released = Aim(false);
+            Assert.AreEqual(mode == GripMode.Hold, released.Events.HasDroppedArrow);
+            if (mode == GripMode.Toggle) Assert.IsTrue(Aim(false, 1f).Events.HasDroppedArrow);
+        }
+
+        [TestCase(0.25, true)]
+        [TestCase(0.50, true)]
+        [TestCase(0.51, false)]
+        public void TriggerReleaseGraceUsesReleaseTime(double delay, bool succeeds)
+        {
+            int id = DropAhead();
+            Aim(false);
+            Aim(true);
+            _now += 1;
+            Aim(false);
+            Assert.IsFalse(PickupLine("").enabled);
+            _now += delay - 0.0125;
+            var result = Step(OtherPalm, PickupOrigin + Vector3.right * 0.25f, 0, 1);
+            Assert.AreEqual(succeeds, result.Events.IsRightRemoteGrab);
+            Assert.AreEqual(succeeds ? id : 0, _game.Arrows.GetHeldArrowId(HandSide.Right));
+        }
+
+        [Test]
+        public void NearbyArrowWinsDuringGrace()
+        {
+            DropAhead();
+            Aim(false);
+            Aim(true);
+            Aim(false);
+            int near = DropAhead(0.035f);
+            Assert.IsFalse(Aim(false, 1f).Events.IsRightRemoteGrab);
+            Assert.AreEqual(near, _game.Arrows.GetHeldArrowId(HandSide.Right));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ObstacleBlocksInitialAimAndGrace(bool afterRelease)
+        {
+            DropAhead();
+            Aim(false);
+            if (afterRelease)
+            {
+                Assert.IsTrue(Aim(true).Events.HasRightTargetPulse);
+                Aim(false);
+            }
+            var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            SceneManager.MoveGameObjectToScene(wall, _scene);
+            wall.transform.position = PickupOrigin + Vector3.forward;
+            Physics.SyncTransforms();
+            var result = Aim(!afterRelease, 1f);
+            Assert.IsFalse(PickupLine("/PickupHighlightRight").enabled);
+            Assert.AreEqual(HandState.Empty, result.RightHand.State);
+            if (!afterRelease) Assert.Less(PickupLine("").GetPosition(1).z, PickupOrigin.z + 1f);
+        }
+
+        [Test]
+        public void NoPickupForDistantEmbeddedOrRackTargets()
+        {
+            DropAhead(3.05f);
+            _game.Arrows.SpawnEmbeddedArrowForTest(PickupOrigin + Vector3.forward, Quaternion.identity);
+            Aim(false);
+            Assert.IsFalse(Aim(true).Events.HasRightTargetPulse);
+            var start = _range.Rack.BowSocket.position - Vector3.forward;
+            Assert.IsFalse(Step(OtherPalm, start, 0, 1, isClick: true).Events.IsRightRemoteGrab);
+            Assert.IsFalse(PickupLine("/PickupHighlightRight").enabled);
+            Assert.AreEqual(GearLocation.OnRack, _game.Gear.BowLocation);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void DroppedGearComesToPalm(bool bow)
+        {
+            var rack = _range.Rack;
+            Vector3 socket = bow ? rack.BowSocket.position : rack.QuiverSocket.position;
+            Vector3 target = PickupOrigin + Vector3.forward * 2f;
+            Step(OtherPalm, socket, 0, 0);
+            Step(OtherPalm, socket, 0, 1);
+            // Pull out toward the player, then pass around the side of the physical rack.
+            Step(OtherPalm, socket - Vector3.forward * 0.6f, 0, 1);
+            Step(OtherPalm, new Vector3(-4f, 1.3f, -3.7f), 0, 1);
+            for (int i = 0; i < 12; ++i) Step(OtherPalm, target, 0, 1);
+            Step(OtherPalm, target, 0, 0);
+            Assert.AreEqual(GearLocation.Ground, bow ? _game.Gear.BowLocation : _game.Gear.QuiverLocation);
+            Physics.SyncTransforms();
+            Transform item = bow ? FindInScene<LongbowVisual>().transform : FindInScene<QuiverVisual>().transform;
+            Assert.Less(Vector3.Distance(item.position, target), 0.01f, item.position.ToString());
+            Aim(false);
+            Assert.IsTrue(Aim(true).Events.HasRightTargetPulse);
+            var result = Aim(true, 1);
+            Assert.IsTrue(result.Events.IsRightRemoteGrab);
+            Assert.AreEqual(bow ? HandState.HoldingBow : HandState.HoldingQuiver, result.RightHand.State);
+            Assert.Greater(Vector3.Distance(item.position, PickupOrigin), 1.8f);
+            for (int i = 0; i < 15; i++) Aim(false, 1);
+            Assert.Less(Vector3.Distance(item.position, PickupOrigin), 0.001f);
+        }
+
+        [Test]
+        public void MenuCancelsGraceAndTogglesOnlyShortGuide()
+        {
+            DropAhead();
+            Aim(false);
+            Aim(true);
+            Step(OtherPalm, PickupOrigin, 0, 0, true);
+            Assert.IsFalse(PickupLine("").enabled);
+            Assert.IsFalse(PickupLine("/PickupHighlightRight").enabled);
+            var button = new Vector2(222, -161);
+            foreach (bool enabled in new[] { false, true })
+            {
+                Step(OtherPalm, PickupOrigin, 0, 0, false, false, button);
+                Step(OtherPalm, PickupOrigin, 0, 0, false, true, button);
+                Assert.AreEqual(enabled, _options.ShowShortGuide);
+                Assert.IsFalse(_options.HasAssist);
+            }
+            Step(OtherPalm, PickupOrigin, 0, 0, true);
+            Assert.IsFalse(Aim(false, 1).Events.IsRightRemoteGrab);
+        }
+
+        [TestCase(RecallButton.Bow)]
+        [TestCase(RecallButton.Quiver)]
+        public void RaisedRackButtonFiresAtPhysicalCap(RecallButton button)
+        {
+            var press = _range.Rack.GetButtonPressPoint(button);
+            RecallButton? invoked = null;
+            _game.Gear.OnRackRecallTriggered += (b, _) => invoked = b;
+            Step(OtherPalm, press.position - Vector3.up * 0.26f, 0, 0);
+            Assert.IsNull(invoked);
+            Step(OtherPalm, press.position, 0, 0);
+            Assert.AreEqual(button, invoked);
+            Assert.AreEqual(RangeGear.AlreadyOnRackNotice, _game.Gear.RackNoticeText);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void DeviceGripAndManualTickShareGloveGhostAndBowAxes(bool left)
+        {
+            var space = _rig.CameraFloorOffsetObject.transform;
+            var point = _range.Rack.BowSocket.position;
+            var raw = Quaternion.AngleAxis(-38, Vector3.right) *
+                Quaternion.AngleAxis(left ? 90 : -90, Vector3.forward);
+            var rotation = RangeInput.GripRotation(raw, 38, 90, left);
+            var pose = new Pose(space.InverseTransformPoint(point), Quaternion.Inverse(space.rotation) * rotation);
+            var other = new HandSample(true,true,true,true,true,Pose.identity,0,default,false,false,false);
+            for (int i = 0; i < 14; i++)
+            {
+                var hand = new HandSample(true,true,true,true,true,pose,i == 0 ? 0 : 1,default,false,false,false);
+                _game.Tick(left ? hand : other, left ? other : hand, pose, pose, true, _now += 0.0125, 0.0125f);
+            }
+            Assert.AreEqual(left ? HandSide.Left : HandSide.Right, _game.Gear.BowHeldHand);
+            foreach (var glove in _game.GetComponentsInChildren<GloveVisual>(true))
+                if (glove.IsLeft == left) Assert.Less(Quaternion.Angle(glove.transform.rotation, rotation), 0.1f);
+            foreach (var ghost in _game.GetComponentsInChildren<GhostControllerVisual>(true))
+                if (Vector3.Distance(ghost.transform.position, point) < 0.01f)
+                    Assert.Less(Quaternion.Angle(ghost.transform.rotation, rotation), 0.1f);
+            var bow = FindInScene<LongbowVisual>().transform;
+            Assert.Less(Vector3.Distance(bow.up, Vector3.up), 0.001f);
+            Assert.Less(Vector3.Distance(bow.forward, Vector3.forward), 0.001f);
+        }
+
         private Vector3 Equip(out Vector3 nock)
         {
             var bow = _range.Rack.BowSocket.position;

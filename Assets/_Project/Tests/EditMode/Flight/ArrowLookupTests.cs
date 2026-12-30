@@ -21,6 +21,7 @@ namespace BowSimulator.Tests.EditMode.Flight
             var assembly = typeof(RangeArrows).Assembly;
             var types = new[]
             {
+                assembly.GetType("BowSimulator.Core.RemoteGrab", true),
                 assembly.GetType("BowSimulator.Projectiles.PoolManager", true),
                 assembly.GetType("BowSimulator.Projectiles.RangeArrowInstance", true),
                 assembly.GetType("BowSimulator.Projectiles.ArrowAimAssistVisual", true),
