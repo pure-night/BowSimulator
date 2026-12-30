@@ -30,7 +30,7 @@ namespace BowSimulator.Equipment
         [SerializeField] private Vector3 _backSlot = new Vector3(0f, -0.20f, -0.18f);
         [SerializeField] private float _backRadius = 0.22f;
         [SerializeField] private float _hipOffset = 0.20f;
-        [SerializeField] private float _hipHeight = 0.58f;
+        [SerializeField] private float _hipHeight = RangeArt.HologramBodyVisual.BeltHeightRatio;
         [SerializeField] private float _hipRadius = 0.16f;
         [SerializeField] private float _hipGrab = 0.12f;
         [SerializeField] private float _hipGripDrop = 0.25f;

@@ -18,6 +18,7 @@ namespace BowSimulator.RangeArt.Generation
         public static readonly Vector3 BowSocketPosition = new Vector3(-0.30f, 0.95f, -0.075f);
         public static readonly Vector3 QuiverSocketPosition = new Vector3(0.30f, 0.60f, -0.125f);
 
+        public const float ButtonHeight = 1.18f;
         private const float ButtonRadius = 0.042f;
         private const float ButtonDepth = 0.020f;
         private const float PanelFront = -0.052f;
@@ -56,9 +57,9 @@ namespace BowSimulator.RangeArt.Generation
             frame.AddSolidBox(new Vector3(0f, 0.160f, 0f), new Vector3(beamWidth, 0.050f, 0.050f), ArtTile.WoodLight, 13);
 
             // 버튼 판입니다. 활 손이 닿을 자리(왼쪽)와 화살통(오른쪽) 사이만 막습니다.
-            frame.AddSolidBox(new Vector3(0f, 0.826f, 0.004f), new Vector3(0.10f, 0.392f, 0.036f), ArtTile.WoodDark, 14);
+            frame.AddSolidBox(new Vector3(0f, 0.935f, 0.004f), new Vector3(0.10f, 0.610f, 0.036f), ArtTile.WoodDark, 14);
             frame.AddSolidBox(
-                new Vector3(0f, 0.920f, PanelFront * 0.5f - 0.007f), new Vector3(0.230f, 0.130f, -PanelFront - 0.014f),
+                new Vector3(0f, ButtonHeight, PanelFront * 0.5f - 0.007f), new Vector3(0.230f, 0.130f, -PanelFront - 0.014f),
                 ArtTile.WoodDark, 15);
         }
 
@@ -100,7 +101,7 @@ namespace BowSimulator.RangeArt.Generation
 
         private static void AddButton(ArtNode rack, int index, ArtMesh icon)
         {
-            ArtNode holder = rack.AddChild(ButtonNames[index], new Vector3(index == 0 ? -0.058f : 0.058f, 0.920f, PanelFront));
+            ArtNode holder = rack.AddChild(ButtonNames[index], new Vector3(index == 0 ? -0.058f : 0.058f, ButtonHeight, PanelFront));
             ArtMesh ringMesh = new ArtMesh();
             Quaternion facing = ArtMath.AlignUp(Vector3.back);
             ringMesh.AddLoft(

@@ -30,7 +30,7 @@ MonoBehaviour:
   _backSlot: {x: 0, y: -0.2, z: -0.18}
   _backRadius: 0.22
   _hipOffset: 0.2
-  _hipHeight: 0.58
+  _hipHeight: 0.67
   _hipRadius: 0.16
   _hipGrab: 0.12
   _hipGripDrop: 0.25

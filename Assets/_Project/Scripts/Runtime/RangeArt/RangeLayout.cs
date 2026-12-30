@@ -15,7 +15,7 @@ namespace BowSimulator.RangeArt
         public const float ScoreboardWidth = 2.4f;
         public const float ScoreboardHeight = 1.6f;
         public const float RackWidth = 1.2f;
-        public const float RackHeight = 1.1f;
+        public const float RackHeight = 1.25f;
         public const float FenceHeight = 0.9f;
 
         /// <summary>과녁 그림 한 장이 덮는 폭 ÷ 과녁 지름입니다. 가장 큰 몸체 비율(5m)과 같습니다.</summary>

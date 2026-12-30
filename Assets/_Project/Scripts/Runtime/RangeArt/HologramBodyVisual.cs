@@ -11,7 +11,7 @@ namespace BowSimulator.RangeArt
     {
         private readonly ArtTint _tint = new ArtTint();
         public const float ModelEyeHeight = 1.60f;
-        public const float BeltHeightRatio = 0.58f;
+        public const float BeltHeightRatio = 0.67f;
         public const float AxisBehindHead = 0.05f;
         public const float MinOpacity = 0.10f;
         public const float MaxOpacity = 0.60f;
