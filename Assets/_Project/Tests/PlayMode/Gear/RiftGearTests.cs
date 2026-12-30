@@ -62,7 +62,8 @@ namespace BowSimulator.Tests.PlayMode.Gear
             _rig.HeadCenter += new Vector3(0f, -0.18f, 0.12f);
             _rig.EyeHeight -= 0.18f;
             Step();
-            Assert.That(_rig.Slots.Nearest(_right.Position), Is.EqualTo(-1));
+            // At 67% belt height the same lean overlaps the bow's back slot.
+            Assert.That(_rig.Slots.Nearest(_right.Position), Is.EqualTo(BodySlots.Back));
             Assert.That(_rig.Gear.HighlightedSlot, Is.EqualTo(side));
             _right.GripValue = 0f;
             Step();

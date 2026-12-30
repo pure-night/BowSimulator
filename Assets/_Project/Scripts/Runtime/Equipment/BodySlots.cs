@@ -70,7 +70,9 @@ namespace BowSimulator.Equipment
                 InCapsule(hip, _profile.QuiverHipRadius, _profile.QuiverHipVerticalSlack);
 
             // Preserve high hip releases when leaning down, even near the back volume.
-            if (canMountHip && (point.z >= -0.08f || hip.sqrMagnitude < back.sqrMagnitude))
+            if (canMountHip && (point.z >= -0.08f ||
+                (point.y < -0.21f && Mathf.Abs(point.x) >= _profile.ShoulderMinSide) ||
+                hip.sqrMagnitude < back.sqrMagnitude))
                 return side;
             if (InShoulderReach(point, 0f) || (point.z <= 0f &&
                 InCapsule(back, _profile.QuiverBackRadius, _profile.QuiverBackVerticalSlack)))
