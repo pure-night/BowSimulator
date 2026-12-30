@@ -138,7 +138,7 @@ namespace BowSimulator.Core
             var right = _input.ReadHand(false);
             double now = Time.unscaledTimeAsDouble;
             var output = Tick(in left, in right, _input.LeftAim, _input.RightAim, canPlay, now, deltaTime);
-            if (_isReady && !_isPaused) _input.ApplyHaptics(in output, now, deltaTime, _preferences.HapticGain);
+            if (_isReady && !_isPaused) _input.ApplyHaptics(in output, now, deltaTime, _preferences.HapticGain, Gear.BackMountFeedback);
         }
 
         private Pose World(Pose pose) =>

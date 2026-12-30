@@ -115,6 +115,7 @@ namespace BowSimulator.Gear
         public int HighlightedSlot { get; private set; } = -1;
         public bool IsHighlightedSlotOccupied { get; private set; }
         public Vector3 HighlightedSlotPosition => HighlightedSlot >= 0 ? _slots.Center(HighlightedSlot) : Vector3.zero;
+        public HandSide? BackMountFeedback { get; private set; }
         public bool IsBuckleDetachHintVisible { get; private set; }
         public bool IsBodyDetachHintVisible { get; private set; }
 
@@ -245,7 +246,8 @@ namespace BowSimulator.Gear
             {
                 Vector3? hiddenReach = !input.HasValidPosition && input.IsConnected &&
                     input.HasValidRotation && input.HasValidButtons ? _lastSeenTorsoLocal[handIndex] : null;
-                if (input.HasValidPosition || input.HasEstimatedPosition || hiddenReach.HasValue)
+                if (input.IsConnected && input.HasValidButtons && input.HasValidRotation &&
+                    (input.HasValidPosition || input.HasEstimatedPosition || hiddenReach.HasValue))
                     EvaluateMountSlotForHand(_slots.NearestQuiverMount(palm, hiddenReach), ref input);
                 return;
             }
@@ -390,6 +392,11 @@ namespace BowSimulator.Gear
 
         private Vector3 ResolveHandPalmAndRememberLastSeen(int handIndex, in HandFrameInput input)
         {
+            if (!input.IsConnected)
+            {
+                _lastSeenTorsoLocal[handIndex] = null;
+                return input.Position;
+            }
             if (input.HasValidPosition)
             {
                 _lastSeenTorsoLocal[handIndex] = _slots.Local(input.Position);
@@ -889,6 +896,10 @@ namespace BowSimulator.Gear
             bool isBlockedByLock = frame.Weapon.IsSafetyLocked
                 || (frame.LeftHand.IsLocked && frame.RightHand.IsLocked);
 
+            // The back ring can be out of view. Signal entry once to the holding hand.
+            BackMountFeedback = !isBlockedByLock && _pendingSlotHighlight[BodySlots.Back] &&
+                !_pendingSlotOccupied[BodySlots.Back] && !_slotRings[BodySlots.Back].IsVisible
+                ? _quiverHeldHand : null;
             HighlightedSlot = -1;
             IsHighlightedSlotOccupied = false;
 

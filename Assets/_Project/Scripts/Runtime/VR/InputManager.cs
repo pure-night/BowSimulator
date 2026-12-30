@@ -63,8 +63,9 @@ namespace BowSimulator.VR
         public HandSample ReadHand(bool isLeft) =>
             _isDisposed ? HandSample.Disconnected : (isLeft ? _left : _right).Read(_equipment.GripPitchDegrees, _equipment.GripRollDegrees);
 
-        public void ApplyHaptics(in WeaponFrameOutput frame, double now, float dt, float gain)
+        public void ApplyHaptics(in WeaponFrameOutput frame, double now, float dt, float gain, HandSide? backMount)
         {
+            if (backMount.HasValue) _haptics.Touch(backMount.Value, now);
             var pulse = _haptics.Evaluate(in frame, now, dt, gain);
             Vibrate(true, pulse.x, dt);
             Vibrate(false, pulse.y, dt);

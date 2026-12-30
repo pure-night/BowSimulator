@@ -20,7 +20,7 @@ namespace BowSimulator.Equipment
         [SerializeField] private float _quiverHipFront = 0.11f;
         [SerializeField, Min(0f)] private float _quiverHipMinSide = 0.04f;
         [SerializeField, Min(0f)] private float _shoulderPadding = 0.06f;
-        [SerializeField, Min(0f)] private float _shoulderFront = 0.04f;
+        [SerializeField, Min(0f)] private float _shoulderFront = 0.10f;
         [SerializeField, Min(0f)] private float _shoulderMinSide = 0.14f;
 
         [Header("Body and equipment")]

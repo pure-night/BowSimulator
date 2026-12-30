@@ -8,6 +8,8 @@ namespace BowSimulator.Feedback
         private readonly HapticMixer _mixer = new HapticMixer();
         private bool _isStringLeft;
 
+        public void Touch(HandSide side, double now) => _mixer.TakeArrow(side == HandSide.Left, now);
+
         public Vector2 Evaluate(in WeaponFrameOutput frame, double now, float dt, float gain)
         {
             var action = frame.Events;

@@ -58,32 +58,42 @@ namespace BowSimulator.Equipment
             return result;
         }
 
-        // The held quiver's pivot is the palm. A vertical capsule allows for contact
-        // along its body without extending the front edge or moving retrieval zones.
+        // Only the held quiver uses these reach volumes. Retrieval keeps its own zones.
         public int NearestQuiverMount(Vector3 palm, Vector3? lastSeenWhenHidden)
         {
             Vector3 point = Local(palm);
             Vector3 back = point - _profile.QuiverBackSlot;
-            bool canMountBack = point.z <= 0f &&
-                InCapsule(back, _profile.QuiverBackRadius, _profile.QuiverBackVerticalSlack);
-
             int side = point.x < 0f ? Left : Right;
             Vector3 hip = palm - Center(side);
             bool canMountHip = point.z <= _profile.QuiverHipFront &&
                 Mathf.Abs(point.x) >= _profile.QuiverHipMinSide &&
                 InCapsule(hip, _profile.QuiverHipRadius, _profile.QuiverHipVerticalSlack);
-            if (canMountHip && (!canMountBack || hip.sqrMagnitude < back.sqrMagnitude)) return side;
-            if (canMountBack) return Back;
 
-            // Only a lost shoulder reach can use the padded edge. A usable current
-            // slot takes priority even when occupied. Never redirect to a free one.
-            if (!lastSeenWhenHidden.HasValue || point.z > _profile.ShoulderFront) return -1;
-            Vector3 last = lastSeenWhenHidden.Value;
-            if (last.z > _profile.ShoulderFront || Mathf.Abs(last.x) < _profile.ShoulderMinSide ||
-                last.y < _profile.QuiverBackSlot.y - _profile.QuiverBackVerticalSlack) return -1;
-            return InCapsule(last - _profile.QuiverBackSlot,
-                _profile.QuiverBackRadius + _profile.ShoulderPadding, _profile.QuiverBackVerticalSlack)
+            // Preserve high hip releases when leaning down, even near the back volume.
+            if (canMountHip && (point.z >= -0.08f || hip.sqrMagnitude < back.sqrMagnitude))
+                return side;
+            if (InShoulderReach(point, 0f) || (point.z <= 0f &&
+                InCapsule(back, _profile.QuiverBackRadius, _profile.QuiverBackVerticalSlack)))
+                return Back;
+            if (canMountHip) return side;
+
+            if (!lastSeenWhenHidden.HasValue || point.z > _profile.ShoulderFront ||
+                point.y < -0.27f) return -1;
+            float pad = _profile.ShoulderPadding;
+            return InShoulderReach(point, pad) || InShoulderReach(lastSeenWhenHidden.Value, pad)
                 ? Back : -1;
+        }
+
+        private bool InShoulderReach(Vector3 point, float padding)
+        {
+            float side = Mathf.Abs(point.x);
+            if (side > 0.46f + padding || point.y < -0.21f - padding ||
+                point.y > 0.30f + padding || point.z < -0.47f - padding) return false;
+            if (point.z <= 0f) return true;
+            // Leave the cheek and the chest clear. Allow a forward edge above
+            // the ear or outside the shoulder, relaxed when tracking is obscured.
+            return point.z <= _profile.ShoulderFront && side >= _profile.ShoulderMinSide &&
+                (point.y >= -padding || side >= 0.28f - padding);
         }
 
         private static bool InCapsule(Vector3 delta, float radius, float verticalSlack)
