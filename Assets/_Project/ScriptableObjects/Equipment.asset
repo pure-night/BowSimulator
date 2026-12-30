@@ -13,6 +13,7 @@ MonoBehaviour:
   m_Name: Equipment
   m_EditorClassIdentifier: BowSimulator.Runtime::BowSimulator.Equipment.EquipmentProfile
   _gripPitchDegrees: 38
+  _gripRollDegrees: 90
   _quiverBackSlot: {x: 0, y: -0.16, z: -0.2}
   _quiverBackRadius: 0.31
   _quiverBackVerticalSlack: 0.05

@@ -7,7 +7,9 @@ namespace BowSimulator.Equipment
     {
         [Header("OpenXR grip")]
         [Tooltip("Local X pitch in degrees. Positive tilts the grip forward and down. Zero disables correction.")]
-        [SerializeField, Range(0f, 60f)] private float _gripPitchDegrees = 38f;
+        [SerializeField, Range(-60f, 60f)] private float _gripPitchDegrees = 38f;
+        [Tooltip("Local Z correction for the right hand. Left hand uses the opposite sign.")]
+        [SerializeField, Range(-180f, 180f)] private float _gripRollDegrees = 90f;
 
         [Header("Held quiver only (metres in torso axes, relative to head)")]
         [SerializeField] private Vector3 _quiverBackSlot = new Vector3(0f, -0.16f, -0.20f);
@@ -46,6 +48,7 @@ namespace BowSimulator.Equipment
         [SerializeField, Range(0.01f, 0.3f)] private float _recallDuration = 0.3f;
         [SerializeField] private float _mountDuration = 0.1f;
 
+        public float GripRollDegrees => _gripRollDegrees;
         public float GripPitchDegrees => _gripPitchDegrees;
         public Vector3 QuiverBackSlot => _quiverBackSlot;
         public float QuiverBackRadius => _quiverBackRadius;

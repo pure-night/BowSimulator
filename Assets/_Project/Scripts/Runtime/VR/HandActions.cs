@@ -33,9 +33,9 @@ namespace BowSimulator.VR
             _actions.Enable();
         }
 
-        public HandSample Read(float gripPitchDegrees)
+        public HandSample Read(float gripPitchDegrees, float gripRollDegrees = 0f)
         {
-            var raw = RangeInput.ReadHand(_isLeft, gripPitchDegrees);
+            var raw = RangeInput.ReadHand(_isLeft, gripPitchDegrees, gripRollDegrees);
             LocalAim = raw.LocalPose;
             if (!raw.IsConnected || !raw.HasButtons || !raw.HasRotation) return raw;
             var rotation = _aimRotation.ReadValue<Quaternion>();

@@ -60,7 +60,7 @@ namespace BowSimulator.VR
         }
 
         public HandSample ReadHand(bool isLeft) =>
-            _isDisposed ? HandSample.Disconnected : (isLeft ? _left : _right).Read(_equipment.GripPitchDegrees);
+            _isDisposed ? HandSample.Disconnected : (isLeft ? _left : _right).Read(_equipment.GripPitchDegrees, _equipment.GripRollDegrees);
 
         public void ApplyHaptics(in WeaponFrameOutput frame, double now, float dt, float gain)
         {
