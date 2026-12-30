@@ -58,6 +58,40 @@ namespace BowSimulator.Equipment
             return result;
         }
 
+        // The held quiver's pivot is the palm. A vertical capsule allows for contact
+        // along its body without extending the front edge or moving retrieval zones.
+        public int NearestQuiverMount(Vector3 palm, Vector3? lastSeenWhenHidden)
+        {
+            Vector3 point = Local(palm);
+            Vector3 back = point - _profile.QuiverBackSlot;
+            bool canMountBack = point.z <= 0f &&
+                InCapsule(back, _profile.QuiverBackRadius, _profile.QuiverBackVerticalSlack);
+
+            int side = point.x < 0f ? Left : Right;
+            Vector3 hip = palm - Center(side);
+            bool canMountHip = point.z <= _profile.QuiverHipFront &&
+                Mathf.Abs(point.x) >= _profile.QuiverHipMinSide &&
+                InCapsule(hip, _profile.QuiverHipRadius, _profile.QuiverHipVerticalSlack);
+            if (canMountHip && (!canMountBack || hip.sqrMagnitude < back.sqrMagnitude)) return side;
+            if (canMountBack) return Back;
+
+            // Only a lost shoulder reach can use the padded edge. A usable current
+            // slot takes priority even when occupied. Never redirect to a free one.
+            if (!lastSeenWhenHidden.HasValue || point.z > _profile.ShoulderFront) return -1;
+            Vector3 last = lastSeenWhenHidden.Value;
+            if (last.z > _profile.ShoulderFront || Mathf.Abs(last.x) < _profile.ShoulderMinSide ||
+                last.y < _profile.QuiverBackSlot.y - _profile.QuiverBackVerticalSlack) return -1;
+            return InCapsule(last - _profile.QuiverBackSlot,
+                _profile.QuiverBackRadius + _profile.ShoulderPadding, _profile.QuiverBackVerticalSlack)
+                ? Back : -1;
+        }
+
+        private static bool InCapsule(Vector3 delta, float radius, float verticalSlack)
+        {
+            delta.y = Mathf.Max(0f, Mathf.Abs(delta.y) - verticalSlack);
+            return delta.sqrMagnitude <= radius * radius;
+        }
+
         public Vector3 Local(Vector3 world) => Quaternion.Inverse(Rotation) * (world - _head);
         public Vector3 World(Vector3 local) => _head + Rotation * local;
 

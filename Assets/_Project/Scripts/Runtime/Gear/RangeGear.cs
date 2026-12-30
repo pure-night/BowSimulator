@@ -235,7 +235,7 @@ namespace BowSimulator.Gear
                 // §2.6 #4: 화살이 걸렸거나 시위를 쥔 활에는 거는 규칙과 빛남을 적용하지 않는다.
                 if (_session.CanMountHeldBow)
                 {
-                    EvaluateMountSlotForHand(palm, ref input);
+                    EvaluateMountSlotForHand(_slots.Nearest(palm), ref input);
                 }
 
                 return;
@@ -243,7 +243,10 @@ namespace BowSimulator.Gear
 
             if (handState == HandState.HoldingQuiver)
             {
-                EvaluateMountSlotForHand(palm, ref input);
+                Vector3? hiddenReach = !input.HasValidPosition && input.IsConnected &&
+                    input.HasValidRotation && input.HasValidButtons ? _lastSeenTorsoLocal[handIndex] : null;
+                if (input.HasValidPosition || input.HasEstimatedPosition || hiddenReach.HasValue)
+                    EvaluateMountSlotForHand(_slots.NearestQuiverMount(palm, hiddenReach), ref input);
                 return;
             }
 
@@ -406,9 +409,8 @@ namespace BowSimulator.Gear
             return input.Position;
         }
 
-        private void EvaluateMountSlotForHand(Vector3 palm, ref HandFrameInput input)
+        private void EvaluateMountSlotForHand(int nearestSlot, ref HandFrameInput input)
         {
-            int nearestSlot = _slots.Nearest(palm);
             if (nearestSlot < 0 || nearestSlot >= SlotCount)
             {
                 return;

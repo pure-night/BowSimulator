@@ -125,7 +125,7 @@ namespace BowSimulator.Core
         {
             if (!_isReady || _isManual) return;
             if (isActive && _input == null)
-                _input = new InputManager(scene.Origin, _eyes, scene.Range.StartPoint);
+                _input = new InputManager(scene.Origin, _eyes, scene.Range.StartPoint, scene.Config.Equipment);
             _input?.SetActive(isActive);
         }
 

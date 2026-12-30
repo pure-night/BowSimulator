@@ -7,7 +7,12 @@ namespace BowSimulator.VR
 {
     public static class RangeInput
     {
-        public static HandSample ReadHand(bool isLeft)
+        // Post-multiply about the controller's own right axis. Aim poses and simulation
+        // samples already use game axes and must not pass through this conversion.
+        public static Quaternion GripRotation(Quaternion deviceRotation, float pitchDegrees) =>
+            deviceRotation * Quaternion.AngleAxis(pitchDegrees, Vector3.right);
+
+        public static HandSample ReadHand(bool isLeft, float gripPitchDegrees)
         {
             var device = InputDevices.GetDeviceAtXRNode(isLeft ? XRNode.LeftHand : XRNode.RightHand);
             if (!device.isValid) return HandSample.Disconnected;
@@ -30,7 +35,8 @@ namespace BowSimulator.VR
             return new HandSample(device.isValid, hasGrip && hasSelect,
                 hasRotation && (tracking & InputTrackingState.Rotation) != 0,
                 hasEstimate && (tracking & InputTrackingState.Position) != 0,
-                hasEstimate, new Pose(position, rotation), grip, stick, click, isLeft && menu, select, hasVelocity, velocity);
+                hasEstimate, new Pose(position, GripRotation(rotation, gripPitchDegrees)),
+                grip, stick, click, isLeft && menu, select, hasVelocity, velocity);
         }
 
         public static bool CanOperateHeadset()

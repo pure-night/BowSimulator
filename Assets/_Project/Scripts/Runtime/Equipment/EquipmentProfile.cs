@@ -5,6 +5,23 @@ namespace BowSimulator.Equipment
     [CreateAssetMenu(menuName = "BowSimulator/Equipment")]
     public sealed class EquipmentProfile : ScriptableObject
     {
+        [Header("OpenXR grip")]
+        [Tooltip("Local X pitch in degrees. Positive tilts the grip forward and down. Zero disables correction.")]
+        [SerializeField, Range(0f, 60f)] private float _gripPitchDegrees = 38f;
+
+        [Header("Held quiver only (metres in torso axes, relative to head)")]
+        [SerializeField] private Vector3 _quiverBackSlot = new Vector3(0f, -0.16f, -0.20f);
+        [SerializeField, Min(0f)] private float _quiverBackRadius = 0.31f;
+        [SerializeField, Min(0f)] private float _quiverBackVerticalSlack = 0.05f;
+        [SerializeField, Min(0f)] private float _quiverHipRadius = 0.22f;
+        [SerializeField, Min(0f)] private float _quiverHipVerticalSlack = 0.09f;
+        [SerializeField] private float _quiverHipFront = 0.11f;
+        [SerializeField, Min(0f)] private float _quiverHipMinSide = 0.04f;
+        [SerializeField, Min(0f)] private float _shoulderPadding = 0.06f;
+        [SerializeField, Min(0f)] private float _shoulderFront = 0.04f;
+        [SerializeField, Min(0f)] private float _shoulderMinSide = 0.14f;
+
+        [Header("Body and equipment")]
         [SerializeField] private float _bodyBack = 0.05f;
         [SerializeField] private float _yawMargin = 30f;
         [SerializeField] private float _yawSpeed = 180f;
@@ -29,6 +46,17 @@ namespace BowSimulator.Equipment
         [SerializeField, Range(0.01f, 0.3f)] private float _recallDuration = 0.3f;
         [SerializeField] private float _mountDuration = 0.1f;
 
+        public float GripPitchDegrees => _gripPitchDegrees;
+        public Vector3 QuiverBackSlot => _quiverBackSlot;
+        public float QuiverBackRadius => _quiverBackRadius;
+        public float QuiverBackVerticalSlack => _quiverBackVerticalSlack;
+        public float QuiverHipRadius => _quiverHipRadius;
+        public float QuiverHipVerticalSlack => _quiverHipVerticalSlack;
+        public float QuiverHipFront => _quiverHipFront;
+        public float QuiverHipMinSide => _quiverHipMinSide;
+        public float ShoulderPadding => _shoulderPadding;
+        public float ShoulderFront => _shoulderFront;
+        public float ShoulderMinSide => _shoulderMinSide;
         public float BodyBack => _bodyBack;
         public float YawMargin => _yawMargin;
         public float YawSpeed => _yawSpeed;

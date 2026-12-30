@@ -1,3 +1,4 @@
+using BowSimulator.Equipment;
 using BowSimulator.Feedback;
 using BowSimulator.Weapons;
 using UnityEngine;
@@ -7,6 +8,7 @@ namespace BowSimulator.VR
     internal sealed class InputManager : IInputManager
     {
         private readonly RangeHaptics _haptics = new RangeHaptics();
+        private readonly EquipmentProfile _equipment;
         private readonly Transform _eyes;
         private readonly Transform _origin;
         private readonly Transform _start;
@@ -29,8 +31,9 @@ namespace BowSimulator.VR
         public Pose LeftAim => _left.LocalAim;
         public Pose RightAim => _right.LocalAim;
 
-        public InputManager(Transform origin, Transform eyes, Transform start)
+        public InputManager(Transform origin, Transform eyes, Transform start, EquipmentProfile equipment)
         {
+            _equipment = equipment;
             _origin = origin;
             _eyes = eyes;
             _start = start;
@@ -57,7 +60,7 @@ namespace BowSimulator.VR
         }
 
         public HandSample ReadHand(bool isLeft) =>
-            _isDisposed ? HandSample.Disconnected : (isLeft ? _left : _right).Read();
+            _isDisposed ? HandSample.Disconnected : (isLeft ? _left : _right).Read(_equipment.GripPitchDegrees);
 
         public void ApplyHaptics(in WeaponFrameOutput frame, double now, float dt, float gain)
         {

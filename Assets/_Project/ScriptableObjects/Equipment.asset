@@ -12,6 +12,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1611ad6120cf4c55a845fcbb7b090714, type: 3}
   m_Name: Equipment
   m_EditorClassIdentifier: BowSimulator.Runtime::BowSimulator.Equipment.EquipmentProfile
+  _gripPitchDegrees: 38
+  _quiverBackSlot: {x: 0, y: -0.16, z: -0.2}
+  _quiverBackRadius: 0.31
+  _quiverBackVerticalSlack: 0.05
+  _quiverHipRadius: 0.22
+  _quiverHipVerticalSlack: 0.09
+  _quiverHipFront: 0.11
+  _quiverHipMinSide: 0.04
+  _shoulderPadding: 0.06
+  _shoulderFront: 0.04
+  _shoulderMinSide: 0.14
   _bodyBack: 0.05
   _yawMargin: 30
   _yawSpeed: 180
