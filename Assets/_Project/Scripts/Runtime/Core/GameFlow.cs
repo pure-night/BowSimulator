@@ -133,7 +133,7 @@ namespace BowSimulator.Core
         {
             if (!_isReady || _isManual || _input == null || !_input.IsActive) return;
             bool canPlay = !_isPaused && _input.CanOperateHeadset();
-            if (canPlay) _input.AlignOnce();
+            if (canPlay && _input.AlignOnce()) _weapon.Session.ResetHandOrigins();
             var left = _input.ReadHand(true);
             var right = _input.ReadHand(false);
             double now = Time.unscaledTimeAsDouble;

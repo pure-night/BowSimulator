@@ -48,15 +48,16 @@ namespace BowSimulator.VR
 
         public bool CanOperateHeadset() => !_isDisposed && RangeInput.CanOperateHeadset();
 
-        public void AlignOnce()
+        public bool AlignOnce()
         {
-            if (_hasStartPose) return;
+            if (_hasStartPose) return false;
             _hasStartPose = true;
             Vector3 forward = Vector3.ProjectOnPlane(_eyes.forward, Vector3.up);
             if (forward.sqrMagnitude > 0.0001f)
                 _origin.RotateAround(_eyes.position, Vector3.up,
                     Vector3.SignedAngle(forward, _start.forward, Vector3.up));
             _origin.position += Vector3.ProjectOnPlane(_start.position - _eyes.position, Vector3.up);
+            return true;
         }
 
         public HandSample ReadHand(bool isLeft) =>

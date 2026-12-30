@@ -40,6 +40,14 @@ namespace BowSimulator.Weapons
         public Vector3 LastConfirmedPosition => _lastConfirmedPosition;
         public bool HasConfirmedOnce => _hasConfirmedOnce;
 
+        // A tracking-space jump is not travel through the scene. Keep lock timers intact.
+        internal void RebasePosition(Vector3 position)
+        {
+            _resolvedPosition = position;
+            _isBlendingPosition = false;
+            _hasPreviousEstimatedPosition = false;
+        }
+
         internal void MoveWithRig(in RigDelta delta)
         {
             _resolvedPosition = delta.Point(_resolvedPosition);

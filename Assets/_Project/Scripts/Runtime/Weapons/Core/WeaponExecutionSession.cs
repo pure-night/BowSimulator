@@ -18,6 +18,7 @@ namespace BowSimulator.Weapons
         private readonly HandState[] _handStates = new HandState[2];
         private readonly Vector3[] _prevVirtualHandPositions = new Vector3[2];
         private readonly Quaternion[] _prevVirtualHandRotations = { Quaternion.identity, Quaternion.identity };
+        private readonly bool[] _hasTrackedOrigin = new bool[2];
         private readonly bool[] _hasPrevVirtualHand = new bool[2];
         private readonly bool[] _wasHandLocked = new bool[2];
         private readonly TrackingState[] _prevTrackingStates = new TrackingState[2];
@@ -126,7 +127,7 @@ namespace BowSimulator.Weapons
                 _trackingMonitors[i] = new HandTrackingMonitor();
                 _ghostTrackers[i].Reset();
                 _handStates[i] = HandState.Empty;
-                _hasPrevVirtualHand[i] = false;
+                _hasTrackedOrigin[i] = _hasPrevVirtualHand[i] = false;
                 _wasHandLocked[i] = false;
                 _prevTrackingStates[i] = TrackingState.Normal;
             }
@@ -169,6 +170,33 @@ namespace BowSimulator.Weapons
             Motion.PrepareHands(ref input, isPaused);
         }
 
+        public void ResetHandOrigins()
+        {
+            for (int i = 0; i < 2; ++i)
+            {
+                _hasTrackedOrigin[i] = false;
+                _hasPrevVirtualHand[i] = false;
+                _prevVirtualHandPositions[i] = Vector3.zero;
+            }
+        }
+
+        private void CheckHandOrigin(int index, in HandFrameInput hand)
+        {
+            if (!hand.IsConnected || !hand.HasValidRotation || !hand.HasValidButtons ||
+                (!hand.HasValidPosition && !hand.HasEstimatedPosition))
+            {
+                _hasTrackedOrigin[index] = _hasPrevVirtualHand[index] = false;
+                return;
+            }
+
+            // Estimates before the first tracked sample cannot establish a sweep origin.
+            if (_hasTrackedOrigin[index]) return;
+            _trackingMonitors[index].RebasePosition(hand.Position);
+            _prevVirtualHandPositions[index] = hand.Position;
+            _hasPrevVirtualHand[index] = false;
+            _hasTrackedOrigin[index] = hand.HasValidPosition;
+        }
+
         public WeaponFrameOutput Step(in WeaponFrameInput source)
         {
             var input = source;
@@ -194,6 +222,8 @@ namespace BowSimulator.Weapons
             bool isRightActiveLoaded = IsHandInBuffer(HandSide.Right, activeHandCount);
 
             // Stage 1: Connection & tracking update (§1.4 #1, §6.3)
+            CheckHandOrigin(0, in input.LeftHand);
+            CheckHandOrigin(1, in input.RightHand);
             _trackingMonitors[0].Update(
                 in input.LeftHand,
                 input.HeadCenterPosition,
@@ -1656,9 +1686,12 @@ namespace BowSimulator.Weapons
                 virtualRot = actualRot;
             }
 
-            _prevVirtualHandPositions[idx] = virtualPos;
-            _prevVirtualHandRotations[idx] = virtualRot;
-            _hasPrevVirtualHand[idx] = true;
+            if (_hasTrackedOrigin[idx])
+            {
+                _prevVirtualHandPositions[idx] = virtualPos;
+                _prevVirtualHandRotations[idx] = virtualRot;
+                _hasPrevVirtualHand[idx] = true;
+            }
 
             // §2.5: Hand offset is position-only (never wrist angle difference!)
             float offsetMeters = Vector3.Distance(actualPos, virtualPos);
