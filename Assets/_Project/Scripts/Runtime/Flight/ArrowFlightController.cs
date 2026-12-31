@@ -47,10 +47,12 @@ namespace BowSimulator.Flight
         private Vector3 _lastAppliedForward = Vector3.forward;
         private Vector3 _referenceUp = Vector3.up;
         private bool _isInitialized;
+        private bool _isShutdownBlocked;
         private IArrowSegmentCaster _caster;
 
 #if UNITY_INCLUDE_TESTS
         public static ID5FlightObserver D5Observer { get; set; }
+        public static event Action<ArrowFlightController> FlightStarted;
         private ArrowFlightSimulation.D5FixedStepCallback _d5StepCallback;
 #endif
 
@@ -83,7 +85,8 @@ namespace BowSimulator.Flight
         public Vector3 TipLocalOffset => _tipLocalOffset;
         public Rigidbody DropRigidbody => _dropRigidbody;
         public ArrowFlightState State => _simulation.State;
-        public bool IsFlying => _simulation.IsFlying;
+        public bool IsFlying => !_isShutdownBlocked && _simulation.IsFlying;
+        public bool IsShutdownBlocked => _isShutdownBlocked;
         public Vector3 CurrentTipPosition => _simulation.CurrentTipPosition;
         public Vector3 CurrentVelocity => _simulation.CurrentVelocity;
         public float SimulatedFlightTime => _simulation.SimulatedFlightTime;
@@ -108,8 +111,18 @@ namespace BowSimulator.Flight
             EnsureInitialized();
         }
 
+        private void OnDestroy()
+        {
+            StopForShutdown();
+        }
+
         private void Update()
         {
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
+
 #if UNITY_INCLUDE_TESTS
             ID5FlightObserver observer = D5Observer;
             bool isFlyingBeforeStep = _simulation.IsFlying;
@@ -127,6 +140,38 @@ namespace BowSimulator.Flight
 #if UNITY_INCLUDE_TESTS
             observer?.OnAutoUpdateExit(this, Time.deltaTime, isFlyingBeforeStep);
 #endif
+        }
+
+        /// <summary>
+        /// T0 종료 차단: 자동/수동 진행·충돌·낙하 물리·이벤트 구독을 즉시 영구 중지한다.
+        /// </summary>
+        public void StopForShutdown()
+        {
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
+
+            _isShutdownBlocked = true;
+            enabled = false;
+            _simulation.HaltForShutdown();
+
+            OnFirstImpact = null;
+            OnSubsequentImpact = null;
+            OnAnyImpact = null;
+            OnFlightEnded = null;
+
+            if (_dropRigidbody != null)
+            {
+                if (!_dropRigidbody.isKinematic)
+                {
+                    _dropRigidbody.linearVelocity = Vector3.zero;
+                    _dropRigidbody.angularVelocity = Vector3.zero;
+                }
+
+                _dropRigidbody.isKinematic = true;
+                _dropRigidbody.useGravity = false;
+            }
         }
 
         /// <summary>
@@ -174,6 +219,11 @@ namespace BowSimulator.Flight
             float massKg = ArrowBallisticsConstants.DefaultArrowMassKg,
             Vector3 windVelocity = default)
         {
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
+
             ArrowLaunchParams launchParams = new ArrowLaunchParams(
                 tipWorldPosition,
                 direction,
@@ -192,6 +242,11 @@ namespace BowSimulator.Flight
             ArrowFlightConfig overrideConfig = null,
             IArrowSegmentCaster overrideCaster = null)
         {
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
+
             EnsureInitialized();
             CacheTipOffset();
 
@@ -220,6 +275,10 @@ namespace BowSimulator.Flight
             ApplyTipPose(launchParams.TipWorldPosition, launchParams.Direction);
 #if UNITY_INCLUDE_TESTS
             observer?.OnLaunchComplete(this, in launchParams);
+            if (!_isShutdownBlocked && _simulation.IsFlying)
+            {
+                FlightStarted?.Invoke(this);
+            }
 #endif
         }
 
@@ -228,7 +287,7 @@ namespace BowSimulator.Flight
         /// </summary>
         public void StepFlight(float deltaTime)
         {
-            if (!_simulation.IsFlying)
+            if (_isShutdownBlocked || !_simulation.IsFlying)
             {
                 return;
             }
@@ -240,7 +299,7 @@ namespace BowSimulator.Flight
 #endif
             _simulation.Advance(deltaTime, _handleImpactCallback, _handleFlightEndedCallback);
 
-            if (_simulation.IsFlying)
+            if (!_isShutdownBlocked && _simulation.IsFlying)
             {
                 _simulation.GetInterpolatedPose(out Vector3 interpolatedTip, out Vector3 interpolatedForward);
                 ApplyTipPose(interpolatedTip, interpolatedForward);
@@ -258,7 +317,10 @@ namespace BowSimulator.Flight
 #endif
             }
 #if UNITY_INCLUDE_TESTS
-            observer?.OnStepFlightExit(this, deltaTime);
+            if (!_isShutdownBlocked)
+            {
+                observer?.OnStepFlightExit(this, deltaTime);
+            }
 #endif
         }
 
@@ -267,7 +329,7 @@ namespace BowSimulator.Flight
         /// </summary>
         public void CancelFlight()
         {
-            if (!_simulation.IsFlying)
+            if (_isShutdownBlocked || !_simulation.IsFlying)
             {
                 return;
             }
@@ -280,6 +342,11 @@ namespace BowSimulator.Flight
         /// </summary>
         public void ResetToIdle()
         {
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
+
             EnsureInitialized();
             _simulation.ResetToIdle();
 
@@ -333,6 +400,11 @@ namespace BowSimulator.Flight
         /// </summary>
         public void ApplyExternalRootPose(Vector3 rootWorldPosition, Quaternion rootWorldRotation)
         {
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
+
             Transform root = VisualRoot;
             root.SetPositionAndRotation(rootWorldPosition, rootWorldRotation);
 #if UNITY_INCLUDE_TESTS
@@ -345,6 +417,11 @@ namespace BowSimulator.Flight
         /// </summary>
         public void SetDropPhysicsActive(bool isActive, Vector3 linearVelocity = default)
         {
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
+
             EnsureInitialized();
             if (_dropRigidbody == null)
             {
@@ -427,6 +504,11 @@ namespace BowSimulator.Flight
 
         private void HandleSimulationImpact(ArrowImpactInfo impactInfo)
         {
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
+
             if (impactInfo.IsFirstImpact)
             {
                 OnFirstImpact?.Invoke(impactInfo);
@@ -436,12 +518,27 @@ namespace BowSimulator.Flight
                 OnSubsequentImpact?.Invoke(impactInfo);
             }
 
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
+
             OnAnyImpact?.Invoke(impactInfo);
         }
 
         private void HandleSimulationFlightEnded(ArrowFlightEndInfo endInfo)
         {
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
+
             ApplyTipPose(endInfo.FinalTipPosition, endInfo.FinalDirection);
+
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
 
             if (endInfo.EndReason == ArrowFlightEndReason.Dropped &&
                 _enableDynamicRigidbodyOnDrop &&
@@ -453,6 +550,11 @@ namespace BowSimulator.Flight
             }
 
             OnFlightEnded?.Invoke(endInfo);
+
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
 
             if (_autoDestroyOnOutOfBoundsOrTimeout &&
                 (endInfo.EndReason == ArrowFlightEndReason.OutOfBounds ||

@@ -11,6 +11,8 @@ namespace BowSimulator.Projectiles
 {
     internal sealed class ProjectileManager : IProjectileManager
     {
+        private bool _isDisposed;
+
         public RangeArrows Arrows { get; }
 
         public ProjectileManager(RangeVisual range, RangeArrowTemplate arrow, ImpactEffectVisual impact,
@@ -23,10 +25,29 @@ namespace BowSimulator.Projectiles
         }
 
         public void Prepare(HandSide side, ref HandFrameInput input, List<GrabCandidate> candidates,
-            bool isPullCanceled) => Arrows.Prepare(side, ref input, candidates, isPullCanceled);
+            bool isPullCanceled)
+        {
+            if (_isDisposed) return;
+            Arrows.Prepare(side, ref input, candidates, isPullCanceled);
+        }
 
-        public void Apply(in WeaponFrameOutput frame) => Arrows.Apply(in frame);
-        public void StepSimulation(float deltaTime) => Arrows.StepSimulation(deltaTime);
-        public void Dispose() => Arrows.Dispose();
+        public void Apply(in WeaponFrameOutput frame)
+        {
+            if (_isDisposed) return;
+            Arrows.Apply(in frame);
+        }
+
+        public void StepSimulation(float deltaTime)
+        {
+            if (_isDisposed) return;
+            Arrows.StepSimulation(deltaTime);
+        }
+
+        public void Dispose()
+        {
+            if (_isDisposed) return;
+            _isDisposed = true;
+            Arrows.Dispose();
+        }
     }
 }

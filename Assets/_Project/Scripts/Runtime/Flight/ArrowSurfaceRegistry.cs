@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -13,6 +14,20 @@ namespace BowSimulator.Flight
 
         private readonly HashSet<Collider> _ignoredColliders =
             new HashSet<Collider>();
+
+#if UNITY_INCLUDE_TESTS
+        public static event Action<ArrowSurfaceRegistry> RegistryCreated;
+#endif
+
+        public int SurfaceCount => _surfaceByCollider.Count;
+        public int IgnoredCount => _ignoredColliders.Count;
+
+        public ArrowSurfaceRegistry()
+        {
+#if UNITY_INCLUDE_TESTS
+            RegistryCreated?.Invoke(this);
+#endif
+        }
 
         public void RegisterSurface(Collider collider, ArrowSurfaceCollider surface)
         {

@@ -292,8 +292,14 @@ namespace BowSimulator.Projectiles
             }
 
             _isDisposed = true;
+            HideAll();
             if (_rootObject != null)
             {
+                if (_rootObject.activeSelf)
+                {
+                    _rootObject.SetActive(false);
+                }
+
                 UnityEngine.Object.Destroy(_rootObject);
             }
 

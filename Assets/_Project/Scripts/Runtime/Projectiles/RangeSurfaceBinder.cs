@@ -106,7 +106,7 @@ namespace BowSimulator.Projectiles
 
         public bool TryGetTargetIndex(Collider hitCollider, out int targetIndex)
         {
-            if (hitCollider != null && _colliderToTargetIndex.TryGetValue(hitCollider, out targetIndex))
+            if (!_isDisposed && hitCollider != null && _colliderToTargetIndex.TryGetValue(hitCollider, out targetIndex))
             {
                 return true;
             }

@@ -51,9 +51,11 @@ namespace BowSimulator.Flight
         private bool _hasLastImpact;
         private ArrowImpactInfo _lastImpact;
         private ArrowFlightEndInfo _lastEndInfo;
+        private bool _isHalted;
 
         public ArrowFlightState State => _state;
-        public bool IsFlying => _state == ArrowFlightState.Flying;
+        public bool IsFlying => !_isHalted && _state == ArrowFlightState.Flying;
+        public bool IsHalted => _isHalted;
         public Vector3 CurrentTipPosition => _currentTipPosition;
         public Vector3 CurrentVelocity => _currentVelocity;
         public Vector3 LastValidDirection => _lastValidDirection;
@@ -92,6 +94,11 @@ namespace BowSimulator.Flight
             IArrowSegmentCaster segmentCaster,
             Collider[] selfIgnoredColliders = null)
         {
+            if (_isHalted)
+            {
+                return;
+            }
+
             _launchParams = launchParams;
             _segmentCaster = segmentCaster ?? throw new System.ArgumentNullException(nameof(segmentCaster));
             _selfIgnoredColliders = selfIgnoredColliders;
@@ -150,6 +157,11 @@ namespace BowSimulator.Flight
         /// </summary>
         public void ResetToIdle()
         {
+            if (_isHalted)
+            {
+                return;
+            }
+
             _state = ArrowFlightState.Idle;
             _accumulator = 0f;
             _simulatedTime = 0f;
@@ -173,11 +185,23 @@ namespace BowSimulator.Flight
         }
 
         /// <summary>
+        /// T0 종료 차단: 이미 실행 중인 비행 스택을 포함해 후속 적분·충돌·쓰기·종료 통지를 즉시 영구 중지한다.
+        /// 이미 기록된 비행 시각·충돌 이력은 덮어쓰지 않고 보존한다.
+        /// </summary>
+        public void HaltForShutdown()
+        {
+            _isHalted = true;
+            _state = ArrowFlightState.Idle;
+            _accumulator = 0f;
+            ClearPenetrationIgnores();
+        }
+
+        /// <summary>
         /// 진행 중인 비행을 외부 사유로 중단하고 종료 콜백을 호출한다.
         /// </summary>
         public void CancelFlight(Action<ArrowFlightEndInfo> onFlightEnded = null)
         {
-            if (!IsFlying)
+            if (_isHalted || !IsFlying)
             {
                 return;
             }
@@ -200,14 +224,14 @@ namespace BowSimulator.Flight
             Action<ArrowImpactInfo> onImpact = null,
             Action<ArrowFlightEndInfo> onFlightEnded = null)
         {
-            if (!IsFlying || deltaTime <= 0f || float.IsNaN(deltaTime) || float.IsInfinity(deltaTime))
+            if (_isHalted || !IsFlying || deltaTime <= 0f || float.IsNaN(deltaTime) || float.IsInfinity(deltaTime))
             {
                 return;
             }
 
             _accumulator += deltaTime;
 
-            while (IsFlying && _accumulator + TimeComparisonEpsilon >= ArrowBallisticsConstants.StepSeconds)
+            while (!_isHalted && IsFlying && _accumulator + TimeComparisonEpsilon >= ArrowBallisticsConstants.StepSeconds)
             {
                 _accumulator = Mathf.Max(0f, _accumulator - ArrowBallisticsConstants.StepSeconds);
                 ExecuteSingleFixedStep(ArrowBallisticsConstants.StepSeconds, onImpact, onFlightEnded);
@@ -251,7 +275,7 @@ namespace BowSimulator.Flight
             float remainingDt = stepSeconds;
             int collisionsInThisStep = 0;
 
-            while (IsFlying && remainingDt > TimeComparisonEpsilon)
+            while (!_isHalted && IsFlying && remainingDt > TimeComparisonEpsilon)
             {
                 ArrowBallisticsIntegrator.StepMidpoint(
                     _currentTipPosition,
@@ -272,6 +296,11 @@ namespace BowSimulator.Flight
                     _penetrationIgnores,
                     _penetrationIgnoreCount,
                     out ArrowSegmentHit segmentHit);
+
+                if (_isHalted || !IsFlying)
+                {
+                    return;
+                }
 
                 if (!hasHit)
                 {
@@ -331,6 +360,11 @@ namespace BowSimulator.Flight
                         segmentHit.ThicknessMeters,
                         cosTheta)
                     : segmentHit.HitPoint;
+
+                if (_isHalted || !IsFlying)
+                {
+                    return;
+                }
 
                 ArrowSurfaceMaterialSpec hitMaterialSpec = segmentHit.MaterialSpec;
                 ArrowImpactResolution resolution = ArrowImpactResolver.Resolve(
@@ -400,8 +434,8 @@ namespace BowSimulator.Flight
 
                 onImpact?.Invoke(impactInfo);
 
-                // 콜백 내부에서 ResetToIdle 또는 CancelFlight가 호출되었을 수 있다.
-                if (!IsFlying)
+                // 콜백 내부에서 ResetToIdle, CancelFlight 또는 HaltForShutdown이 호출되었을 수 있다.
+                if (_isHalted || !IsFlying)
                 {
                     return;
                 }
@@ -473,6 +507,11 @@ namespace BowSimulator.Flight
                 }
             }
 
+            if (_isHalted)
+            {
+                return;
+            }
+
             _stepCount++;
 #if UNITY_INCLUDE_TESTS
             D5OnFixedStep?.Invoke(
@@ -485,7 +524,7 @@ namespace BowSimulator.Flight
                 _accumulator);
 #endif
 
-            if (IsFlying && _simulatedTime + TimeComparisonEpsilon >= _maxFlightTime)
+            if (!_isHalted && IsFlying && _simulatedTime + TimeComparisonEpsilon >= _maxFlightTime)
             {
                 EndFlight(
                     ArrowFlightState.EndedTimeout,
@@ -507,6 +546,11 @@ namespace BowSimulator.Flight
             Vector3 dropInitialVelocity,
             Action<ArrowFlightEndInfo> onFlightEnded)
         {
+            if (_isHalted)
+            {
+                return;
+            }
+
             _state = endState;
             _accumulator = 0f;
             _prevTipPosition = finalTipPosition;

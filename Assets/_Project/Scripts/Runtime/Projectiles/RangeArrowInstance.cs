@@ -19,12 +19,14 @@ namespace BowSimulator.Projectiles
         private const float TrailSeconds = 0.22f;
         private static readonly Color TrailColor = new Color(1f, 0.88f, 0.48f, 0.76f);
         private readonly TrailRenderer _trail;
+        private readonly ArrowFlightIgnoreMarker _ignoreMarker;
         private float _fadeRemaining;
         private bool _isBlendActive;
         private float _blendElapsed;
         private float _blendDuration;
         private Vector3 _blendStartPosition;
         private Quaternion _blendStartRotation = Quaternion.identity;
+        private bool _isDisposed;
 
         public GameObject RootObject { get; }
         public Transform VisualRoot { get; }
@@ -35,6 +37,7 @@ namespace BowSimulator.Projectiles
 
         public int ArrowId { get; set; }
         public bool IsInUse { get; set; }
+        public bool IsDisposed => _isDisposed;
 
         public RangeArrowInstance(
             RangeArrowTemplate template,
@@ -57,7 +60,8 @@ namespace BowSimulator.Projectiles
             VisualRoot = arrow.transform;
             DropRigidbody = arrow.DropRigidbody;
             FlightController = arrow.FlightController;
-            arrow.IgnoreMarker.Initialize(caster.Registry, arrow.CollisionParts);
+            _ignoreMarker = arrow.IgnoreMarker;
+            _ignoreMarker.Initialize(caster.Registry, arrow.CollisionParts);
             FlightController.BindReferences(caster, DropRigidbody, arrow.CollisionParts, arrow.FadeTarget);
             FlightController.Configure(
                 config: flightConfig,
@@ -85,6 +89,7 @@ namespace BowSimulator.Projectiles
 
         public void StartTrail()
         {
+            if (_isDisposed || _trail == null) return;
             // Launch has already placed the tip. Never join this shot to an old pose.
             ClearTrail();
             _trail.startColor = TrailColor;
@@ -94,6 +99,7 @@ namespace BowSimulator.Projectiles
 
         private void StopTrail(ArrowFlightEndInfo end)
         {
+            if (_isDisposed || _trail == null) return;
             _trail.AddPosition(end.FinalTipPosition);
             _trail.emitting = false;
             _fadeRemaining = TrailSeconds;
@@ -102,7 +108,7 @@ namespace BowSimulator.Projectiles
         // Explicitly fade the newest vertex too, including when the trail is culled.
         public void FadeTrail(float dt)
         {
-            if (_fadeRemaining <= 0f) return;
+            if (_isDisposed || _trail == null || _fadeRemaining <= 0f) return;
             _fadeRemaining -= dt;
             if (_fadeRemaining <= 0f)
             {
@@ -116,13 +122,15 @@ namespace BowSimulator.Projectiles
 
         private void ClearTrail()
         {
-            _trail.emitting = false;
             _fadeRemaining = 0f;
+            if (_trail == null) return;
+            _trail.emitting = false;
             _trail.Clear();
         }
 
         public void ActivateForUse()
         {
+            if (_isDisposed) return;
             ClearTrail();
             IsInUse = true;
             ArrowId = 0;
@@ -137,6 +145,7 @@ namespace BowSimulator.Projectiles
 
         public void ReleaseToPool()
         {
+            if (_isDisposed) return;
             ClearTrail();
             IsInUse = false;
             ArrowId = 0;
@@ -161,7 +170,7 @@ namespace BowSimulator.Projectiles
 
         public void StartPoseBlendFromCurrent(float durationSeconds)
         {
-            if (durationSeconds <= 1e-4f || VisualRoot == null)
+            if (_isDisposed || durationSeconds <= 1e-4f || VisualRoot == null)
             {
                 ClearPoseBlend();
                 return;
@@ -183,7 +192,7 @@ namespace BowSimulator.Projectiles
 
         public void ApplyTargetPose(Vector3 targetPosition, Quaternion targetRotation, float deltaTime)
         {
-            if (VisualRoot == null)
+            if (_isDisposed || VisualRoot == null)
             {
                 return;
             }
@@ -210,22 +219,52 @@ namespace BowSimulator.Projectiles
 
         public void DestroyInstance()
         {
+            if (_isDisposed)
+            {
+                return;
+            }
+
+            _isDisposed = true;
+            IsInUse = false;
+            ArrowId = 0;
+            ClearPoseBlend();
+            Ticket.End();
+            ClearTrail();
+            if (_trail != null)
+            {
+                _trail.enabled = false;
+            }
+
+            if (_ignoreMarker != null)
+            {
+                _ignoreMarker.ShutdownForDispose();
+            }
+
             if (FlightController != null)
             {
                 FlightController.OnFlightEnded -= StopTrail;
                 FlightController.OnAnyImpact -= _impactHandler;
+                FlightController.StopForShutdown();
             }
 
-            Ticket.End();
             if (RootObject != null)
             {
-                RootObject.SetActive(false);
+                if (RootObject.activeSelf)
+                {
+                    RootObject.SetActive(false);
+                }
+
                 UnityEngine.Object.Destroy(RootObject);
             }
         }
 
         private void HandleAnyImpact(ArrowImpactInfo impact)
         {
+            if (_isDisposed)
+            {
+                return;
+            }
+
             _onImpact?.Invoke(this, impact);
         }
     }

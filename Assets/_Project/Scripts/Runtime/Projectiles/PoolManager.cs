@@ -84,7 +84,11 @@ namespace BowSimulator.Projectiles
             foreach (var arrow in _all) arrow.DestroyInstance();
             _all.Clear();
             _available.Clear();
-            if (_root) UnityEngine.Object.Destroy(_root.gameObject);
+            if (_root)
+            {
+                if (_root.gameObject.activeSelf) _root.gameObject.SetActive(false);
+                UnityEngine.Object.Destroy(_root.gameObject);
+            }
         }
     }
 }

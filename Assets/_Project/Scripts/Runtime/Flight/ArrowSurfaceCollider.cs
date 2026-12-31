@@ -129,9 +129,12 @@ namespace BowSimulator.Flight
 
         private void UnregisterAll()
         {
-            for (int i = 0; i < _registeredColliders.Count; i++)
+            if (_registry != null)
             {
-                _registry.UnregisterSurface(_registeredColliders[i], this);
+                for (int i = 0; i < _registeredColliders.Count; i++)
+                {
+                    _registry.UnregisterSurface(_registeredColliders[i], this);
+                }
             }
 
             _registeredColliders.Clear();

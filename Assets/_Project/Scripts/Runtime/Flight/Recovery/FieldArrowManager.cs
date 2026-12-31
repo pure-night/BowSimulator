@@ -35,6 +35,7 @@ namespace BowSimulator.Flight.Recovery
         private float _elapsedTimeSeconds;
         private float _autoClockStartTime;
         private bool _isAutoClockInitialized;
+        private bool _isShutdownBlocked;
 
         /// <summary>추적 중인 화살의 상태가 변경될 때 발생한다.</summary>
         public event Action<int, FieldArrowState> OnArrowStateChanged;
@@ -60,6 +61,7 @@ namespace BowSimulator.Flight.Recovery
         public ArrowRecoveryConfig RecoveryConfig => _recoveryConfig;
         public float ElapsedTimeSeconds => GetCurrentClockSeconds();
         public int TotalTrackedCount => _records.Count;
+        public bool IsShutdownBlocked => _isShutdownBlocked;
 
         public bool UseManualTick
         {
@@ -168,7 +170,7 @@ namespace BowSimulator.Flight.Recovery
 
         private void Update()
         {
-            if (_useManualTick)
+            if (_isShutdownBlocked || _useManualTick)
             {
                 return;
             }
@@ -180,6 +182,8 @@ namespace BowSimulator.Flight.Recovery
 
         internal void ReleaseRecords()
         {
+            _isShutdownBlocked = true;
+            enabled = false;
             OnArrowStateChanged = null;
             OnEmbeddedGrabStarted = null;
             OnArrowRecovered = null;
@@ -215,7 +219,7 @@ namespace BowSimulator.Flight.Recovery
         /// </summary>
         public void Tick(float deltaTime)
         {
-            if (deltaTime < 0f || float.IsNaN(deltaTime) || float.IsInfinity(deltaTime))
+            if (_isShutdownBlocked || deltaTime < 0f || float.IsNaN(deltaTime) || float.IsInfinity(deltaTime))
             {
                 return;
             }
@@ -231,7 +235,7 @@ namespace BowSimulator.Flight.Recovery
             }
 
             float fadeDuration = GetFadeOutDurationSeconds();
-            bool checkDroppedBounds = GetUseRangeBoundsForDroppedArrows();
+            bool isDroppedBoundsChecked = GetUseRangeBoundsForDroppedArrows();
             Vector3 boundsMin = GetRangeBoundsMin();
             Vector3 boundsMax = GetRangeBoundsMax();
 
@@ -239,6 +243,11 @@ namespace BowSimulator.Flight.Recovery
 
             for (int i = 0; i < _records.Count; i++)
             {
+                if (_isShutdownBlocked)
+                {
+                    return;
+                }
+
                 FieldArrowRecord record = _records[i];
 
                 if (record.State == FieldArrowState.FadingOut)
@@ -257,13 +266,18 @@ namespace BowSimulator.Flight.Recovery
                         fadeDuration);
                     OnArrowFadeUpdated?.Invoke(update);
 
+                    if (_isShutdownBlocked)
+                    {
+                        return;
+                    }
+
                     if (record.FadeElapsedSeconds + FadeCompletionEpsilon >= fadeDuration)
                     {
                         record.PendingRemovalReason = FieldArrowRemovalReason.FieldLimitEvicted;
                         _pendingRemovals.Add(record);
                     }
                 }
-                else if (record.State == FieldArrowState.Dropped && checkDroppedBounds)
+                else if (record.State == FieldArrowState.Dropped && isDroppedBoundsChecked)
                 {
                     Transform root = record.VisualRoot;
                     if (root == null)
@@ -281,6 +295,11 @@ namespace BowSimulator.Flight.Recovery
 
             for (int i = 0; i < _pendingRemovals.Count; i++)
             {
+                if (_isShutdownBlocked)
+                {
+                    return;
+                }
+
                 FieldArrowRecord toRemove = _pendingRemovals[i];
                 RemoveRecordInternal(toRemove, toRemove.PendingRemovalReason);
             }
@@ -294,6 +313,11 @@ namespace BowSimulator.Flight.Recovery
         /// </summary>
         public int RegisterHeldArrow(ArrowFlightController controller, Transform visualRoot = null)
         {
+            if (_isShutdownBlocked)
+            {
+                return 0;
+            }
+
             Transform resolvedRoot = ResolveVisualRoot(controller, visualRoot);
             if (resolvedRoot == null)
             {
@@ -314,6 +338,11 @@ namespace BowSimulator.Flight.Recovery
         /// </summary>
         public int RegisterNockedArrow(ArrowFlightController controller, Transform visualRoot = null)
         {
+            if (_isShutdownBlocked)
+            {
+                return 0;
+            }
+
             Transform resolvedRoot = ResolveVisualRoot(controller, visualRoot);
             if (resolvedRoot == null)
             {
@@ -339,6 +368,11 @@ namespace BowSimulator.Flight.Recovery
             ArrowFlightConfig overrideFlightConfig = null,
             IArrowSegmentCaster overrideCaster = null)
         {
+            if (_isShutdownBlocked)
+            {
+                return 0;
+            }
+
             if (controller == null)
             {
                 throw new ArgumentNullException(nameof(controller));
@@ -351,6 +385,11 @@ namespace BowSimulator.Flight.Recovery
             FieldArrowRecord record = CreateRecord(controller, visualRoot, FieldArrowState.Flying, releaseSeq, fadeTarget: controller?.FadeTarget);
             SubscribeFlightEnded(record);
             NotifyStateChanged(record);
+
+            if (_isShutdownBlocked)
+            {
+                return 0;
+            }
 
             controller.Launch(launchParams, overrideFlightConfig, overrideCaster);
             return record.ArrowId;
@@ -366,7 +405,7 @@ namespace BowSimulator.Flight.Recovery
             ArrowFlightConfig overrideFlightConfig = null,
             IArrowSegmentCaster overrideCaster = null)
         {
-            if (!_recordById.TryGetValue(arrowId, out FieldArrowRecord record) || record.FlightController == null)
+            if (_isShutdownBlocked || !_recordById.TryGetValue(arrowId, out FieldArrowRecord record) || record.FlightController == null)
             {
                 return false;
             }
@@ -390,6 +429,11 @@ namespace BowSimulator.Flight.Recovery
             SubscribeFlightEnded(record);
             NotifyStateChanged(record);
 
+            if (_isShutdownBlocked)
+            {
+                return false;
+            }
+
             record.FlightController.Launch(launchParams, overrideFlightConfig, overrideCaster);
             return true;
         }
@@ -399,6 +443,11 @@ namespace BowSimulator.Flight.Recovery
         /// </summary>
         public int RegisterAlreadyFlyingArrow(ArrowFlightController controller)
         {
+            if (_isShutdownBlocked)
+            {
+                return 0;
+            }
+
             if (controller == null)
             {
                 throw new ArgumentNullException(nameof(controller));
@@ -446,6 +495,11 @@ namespace BowSimulator.Flight.Recovery
             Vector3 initialVelocity = default,
             bool enableDropPhysics = false)
         {
+            if (_isShutdownBlocked)
+            {
+                return 0;
+            }
+
             Transform resolvedRoot = ResolveVisualRoot(controller, visualRoot);
             if (resolvedRoot == null)
             {
@@ -487,7 +541,7 @@ namespace BowSimulator.Flight.Recovery
             Vector3 initialVelocity = default,
             bool enableDropPhysics = false)
         {
-            if (!_recordById.TryGetValue(arrowId, out FieldArrowRecord record) || record.VisualRoot == null)
+            if (_isShutdownBlocked || !_recordById.TryGetValue(arrowId, out FieldArrowRecord record) || record.VisualRoot == null)
             {
                 return false;
             }
@@ -524,7 +578,7 @@ namespace BowSimulator.Flight.Recovery
         /// </summary>
         public bool TransitionToNocked(int arrowId)
         {
-            if (!_recordById.TryGetValue(arrowId, out FieldArrowRecord record))
+            if (_isShutdownBlocked || !_recordById.TryGetValue(arrowId, out FieldArrowRecord record))
             {
                 return false;
             }
@@ -544,7 +598,7 @@ namespace BowSimulator.Flight.Recovery
         /// </summary>
         public bool TransitionToHeld(int arrowId)
         {
-            if (!_recordById.TryGetValue(arrowId, out FieldArrowRecord record))
+            if (_isShutdownBlocked || !_recordById.TryGetValue(arrowId, out FieldArrowRecord record))
             {
                 return false;
             }
@@ -564,7 +618,7 @@ namespace BowSimulator.Flight.Recovery
         /// </summary>
         public bool ReturnToQuiver(int arrowId)
         {
-            if (!_recordById.TryGetValue(arrowId, out FieldArrowRecord record))
+            if (_isShutdownBlocked || !_recordById.TryGetValue(arrowId, out FieldArrowRecord record))
             {
                 return false;
             }
@@ -584,6 +638,12 @@ namespace BowSimulator.Flight.Recovery
         /// </summary>
         public bool TryFindGrabCandidate(Vector3 handPalmWorldPosition, out FieldArrowGrabCandidate candidate)
         {
+            if (_isShutdownBlocked)
+            {
+                candidate = default;
+                return false;
+            }
+
             float grabRadius = GetGrabRadiusMeters();
             float grabRadiusSqr = grabRadius * grabRadius;
             float defaultArrowLength = GetArrowLengthMeters();
@@ -668,6 +728,11 @@ namespace BowSimulator.Flight.Recovery
 
             resultsBuffer.Clear();
 
+            if (_isShutdownBlocked)
+            {
+                return 0;
+            }
+
             float grabRadius = GetGrabRadiusMeters();
             float grabRadiusSqr = grabRadius * grabRadius;
             float defaultArrowLength = GetArrowLengthMeters();
@@ -735,7 +800,7 @@ namespace BowSimulator.Flight.Recovery
         /// </summary>
         public bool TryBeginGrab(int arrowId, Vector3 handWorldPosition, out FieldArrowGrabResult result)
         {
-            if (!_recordById.TryGetValue(arrowId, out FieldArrowRecord record) || record.VisualRoot == null)
+            if (_isShutdownBlocked || !_recordById.TryGetValue(arrowId, out FieldArrowRecord record) || record.VisualRoot == null)
             {
                 result = new FieldArrowGrabResult(
                     FieldArrowGrabOutcome.Rejected,
@@ -814,7 +879,7 @@ namespace BowSimulator.Flight.Recovery
             Vector3 currentHandWorldPosition,
             out FieldArrowPullUpdateResult result)
         {
-            return UpdateEmbeddedPullInternal(arrowId, currentHandWorldPosition, shouldCompleteImmediately: true, out result);
+            return UpdateEmbeddedPullInternal(arrowId, currentHandWorldPosition, isImmediateCompletion: true, out result);
         }
 
         internal bool UpdateEmbeddedPullDeferred(
@@ -822,12 +887,13 @@ namespace BowSimulator.Flight.Recovery
             Vector3 currentHandWorldPosition,
             out FieldArrowPullUpdateResult result)
         {
-            return UpdateEmbeddedPullInternal(arrowId, currentHandWorldPosition, shouldCompleteImmediately: false, out result);
+            return UpdateEmbeddedPullInternal(arrowId, currentHandWorldPosition, isImmediateCompletion: false, out result);
         }
 
         internal bool CompleteEmbeddedPull(int arrowId, out float alignDurationSeconds)
         {
-            if (!_recordById.TryGetValue(arrowId, out FieldArrowRecord record) ||
+            if (_isShutdownBlocked ||
+                !_recordById.TryGetValue(arrowId, out FieldArrowRecord record) ||
                 record.State != FieldArrowState.EmbeddedGrabbed ||
                 record.VisualRoot == null)
             {
@@ -843,10 +909,11 @@ namespace BowSimulator.Flight.Recovery
         private bool UpdateEmbeddedPullInternal(
             int arrowId,
             Vector3 currentHandWorldPosition,
-            bool shouldCompleteImmediately,
+            bool isImmediateCompletion,
             out FieldArrowPullUpdateResult result)
         {
-            if (!_recordById.TryGetValue(arrowId, out FieldArrowRecord record) ||
+            if (_isShutdownBlocked ||
+                !_recordById.TryGetValue(arrowId, out FieldArrowRecord record) ||
                 record.State != FieldArrowState.EmbeddedGrabbed ||
                 record.VisualRoot == null)
             {
@@ -898,7 +965,7 @@ namespace BowSimulator.Flight.Recovery
             if (axialPull >= record.RequiredPullDistanceMeters)
             {
                 float requiredPull = record.RequiredPullDistanceMeters;
-                if (shouldCompleteImmediately)
+                if (isImmediateCompletion)
                 {
                     CompleteRecoveryToHeld(record);
                 }
@@ -942,7 +1009,8 @@ namespace BowSimulator.Flight.Recovery
             FieldArrowPullCancelReason reason,
             out FieldArrowPullCancelResult result)
         {
-            if (!_recordById.TryGetValue(arrowId, out FieldArrowRecord record) ||
+            if (_isShutdownBlocked ||
+                !_recordById.TryGetValue(arrowId, out FieldArrowRecord record) ||
                 record.State != FieldArrowState.EmbeddedGrabbed)
             {
                 result = new FieldArrowPullCancelResult(false, arrowId, reason, false, false);
@@ -954,21 +1022,33 @@ namespace BowSimulator.Flight.Recovery
             record.State = FieldArrowState.Embedded;
             NotifyStateChanged(record);
 
+            if (_isShutdownBlocked)
+            {
+                result = new FieldArrowPullCancelResult(false, arrowId, reason, false, false);
+                return false;
+            }
+
             EnforceFieldLimit();
 
-            bool requiresFreshPress =
+            if (_isShutdownBlocked)
+            {
+                result = new FieldArrowPullCancelResult(false, arrowId, reason, false, false);
+                return false;
+            }
+
+            bool isFreshPressRequired =
                 reason == FieldArrowPullCancelReason.LateralDeviationExceeded ||
                 reason == FieldArrowPullCancelReason.TeleportStarted ||
                 reason == FieldArrowPullCancelReason.SafetyLockStarted;
 
-            bool wasEvictedImmediately = record.State == FieldArrowState.FadingOut;
+            bool isEvictedImmediately = record.State == FieldArrowState.FadingOut;
 
             result = new FieldArrowPullCancelResult(
                 wasCancelled: true,
                 arrowId: record.ArrowId,
                 reason: reason,
-                requiresFreshPress: requiresFreshPress,
-                wasEvictedImmediately: wasEvictedImmediately);
+                requiresFreshPress: isFreshPressRequired,
+                wasEvictedImmediately: isEvictedImmediately);
             OnEmbeddedPullCancelled?.Invoke(result);
             return true;
         }
@@ -981,6 +1061,11 @@ namespace BowSimulator.Flight.Recovery
             List<FieldArrowPullCancelResult> resultsBuffer = null)
         {
             resultsBuffer?.Clear();
+            if (_isShutdownBlocked)
+            {
+                return 0;
+            }
+
             _cancelAllScratchIds.Clear();
 
             for (int i = 0; i < _records.Count; i++)
@@ -994,6 +1079,11 @@ namespace BowSimulator.Flight.Recovery
             int cancelledCount = 0;
             for (int i = 0; i < _cancelAllScratchIds.Count; i++)
             {
+                if (_isShutdownBlocked)
+                {
+                    break;
+                }
+
                 if (CancelEmbeddedPull(_cancelAllScratchIds[i], reason, out FieldArrowPullCancelResult cancelResult))
                 {
                     cancelledCount++;
@@ -1066,6 +1156,11 @@ namespace BowSimulator.Flight.Recovery
             float embedDepthMeters,
             Transform visualRoot = null)
         {
+            if (_isShutdownBlocked)
+            {
+                return 0;
+            }
+
             Transform resolvedRoot = ResolveVisualRoot(controller, visualRoot);
             if (resolvedRoot == null)
             {
@@ -1194,7 +1289,7 @@ namespace BowSimulator.Flight.Recovery
         {
             UnsubscribeFlightEnded(record);
 
-            if (!_recordById.ContainsKey(record.ArrowId))
+            if (_isShutdownBlocked || !_recordById.ContainsKey(record.ArrowId))
             {
                 return;
             }
@@ -1210,6 +1305,7 @@ namespace BowSimulator.Flight.Recovery
                         ? endInfo.FinalDirection.normalized
                         : (record.VisualRoot != null ? record.VisualRoot.forward.normalized : Vector3.forward);
                     NotifyStateChanged(record);
+                    if (_isShutdownBlocked) return;
                     EnforceFieldLimit();
                     break;
 
@@ -1225,6 +1321,7 @@ namespace BowSimulator.Flight.Recovery
                     record.HasPlacedOrder = true;
                     record.EmbedDepthMeters = 0f;
                     NotifyStateChanged(record);
+                    if (_isShutdownBlocked) return;
                     EnforceFieldLimit();
                     break;
 
@@ -1245,6 +1342,11 @@ namespace BowSimulator.Flight.Recovery
 
         private void CompleteRecoveryToHeld(FieldArrowRecord record)
         {
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
+
             UnsubscribeFlightEnded(record);
 
             if (record.FlightController != null)
@@ -1266,14 +1368,24 @@ namespace BowSimulator.Flight.Recovery
             record.FadeTarget?.SetFadeAlpha(1f);
 
             NotifyStateChanged(record);
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
+
             OnArrowRecovered?.Invoke(record.ArrowId, record.VisualRoot, record.FlightController);
         }
 
         private void EnforceFieldLimit()
         {
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
+
             int maxFieldArrows = GetMaxFieldArrows();
 
-            while (CountedFieldArrowCount > maxFieldArrows)
+            while (!_isShutdownBlocked && CountedFieldArrowCount > maxFieldArrows)
             {
                 FieldArrowRecord oldest = FindOldestCountedFieldArrow();
                 if (oldest == null)
@@ -1357,6 +1469,11 @@ namespace BowSimulator.Flight.Recovery
 
         private void StartFadeOut(FieldArrowRecord record)
         {
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
+
             UnsubscribeFlightEnded(record);
             record.State = FieldArrowState.FadingOut;
             record.FadeElapsedSeconds = 0f;
@@ -1364,6 +1481,11 @@ namespace BowSimulator.Flight.Recovery
             record.FadeTarget?.SetFadeAlpha(1f);
 
             NotifyStateChanged(record);
+
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
 
             FieldArrowFadeUpdate fadeInfo = new FieldArrowFadeUpdate(
                 record.ArrowId,
@@ -1373,17 +1495,23 @@ namespace BowSimulator.Flight.Recovery
                 0f,
                 GetFadeOutDurationSeconds());
             OnArrowFadeStarted?.Invoke(fadeInfo);
+
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
+
             OnArrowFadeUpdated?.Invoke(fadeInfo);
         }
 
         private void RemoveRecordInternal(FieldArrowRecord record, FieldArrowRemovalReason reason)
         {
-            if (!_recordById.ContainsKey(record.ArrowId))
+            if (_isShutdownBlocked || !_recordById.ContainsKey(record.ArrowId))
             {
                 return;
             }
 
-            bool wasCounted = record.State == FieldArrowState.Embedded || record.State == FieldArrowState.Dropped;
+            bool isCounted = record.State == FieldArrowState.Embedded || record.State == FieldArrowState.Dropped;
             UnsubscribeFlightEnded(record);
 
             record.State = FieldArrowState.Removed;
@@ -1406,13 +1534,23 @@ namespace BowSimulator.Flight.Recovery
 
             NotifyStateChanged(record);
 
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
+
             FieldArrowRemovalInfo removalInfo = new FieldArrowRemovalInfo(
                 record.ArrowId,
                 reason,
                 record.VisualRoot,
                 record.FlightController,
-                wasCounted);
+                isCounted);
             OnArrowRemoved?.Invoke(removalInfo);
+
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
 
             if (GetAutoDestroyOnRemoval() &&
                 reason != FieldArrowRemovalReason.ReturnedToQuiver &&
@@ -1455,6 +1593,11 @@ namespace BowSimulator.Flight.Recovery
 
         private void NotifyStateChanged(FieldArrowRecord record)
         {
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
+
             OnArrowStateChanged?.Invoke(record.ArrowId, record.State);
         }
 

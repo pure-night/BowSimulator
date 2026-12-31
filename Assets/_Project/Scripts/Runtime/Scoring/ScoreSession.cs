@@ -18,10 +18,26 @@ namespace BowSimulator.Scoring
         public double? Average => Entries == 0 ? null : (double)Total / Entries;
         public event Action OnChanged;
 
+#if UNITY_INCLUDE_TESTS
+        public static event Action<ScoreSession> SessionCreated;
+        public static event Action<ScoreSession> ShotLaunched;
+        public static event Action<ScoreSession> RecordInserted;
+#endif
+
+        public ScoreSession()
+        {
+#if UNITY_INCLUDE_TESTS
+            SessionCreated?.Invoke(this);
+#endif
+        }
+
         public void Launch(ShotTicket ticket, Vector3 tip, bool hasAssist)
         {
             ticket.Begin(this, _generation, tip, hasAssist);
             Shots++;
+#if UNITY_INCLUDE_TESTS
+            ShotLaunched?.Invoke(this);
+#endif
             OnChanged?.Invoke();
         }
 
@@ -38,6 +54,9 @@ namespace BowSimulator.Scoring
             _history[Entries++ % ListCapacity] = record;
             _plot[index, _hits[index]++ % PlotCapacity] = record;
             Total += record.Points;
+#if UNITY_INCLUDE_TESTS
+            RecordInserted?.Invoke(this);
+#endif
             OnChanged?.Invoke();
             return true;
         }
