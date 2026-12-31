@@ -1675,7 +1675,7 @@ namespace BowSimulator.Flight.Recovery
 
                 Delegate target = list[i];
                 if (!ReferenceEquals(current, snapshotAtStart) &&
-                    !EventDispatchCache.Contains(current, target, ref _cachedStateChangedKey, ref _cachedStateChangedList))
+                    !EventDispatchCache.HasHandler(current, target, ref _cachedStateChangedKey, ref _cachedStateChangedList))
                 {
                     continue;
                 }
@@ -1700,7 +1700,7 @@ namespace BowSimulator.Flight.Recovery
                 if (current == null) return;
                 Delegate target = list[i];
                 if (!ReferenceEquals(current, snapshotAtStart) &&
-                    !EventDispatchCache.Contains(current, target, ref _cachedGrabStartedKey, ref _cachedGrabStartedList))
+                    !EventDispatchCache.HasHandler(current, target, ref _cachedGrabStartedKey, ref _cachedGrabStartedList))
                 {
                     continue;
                 }
@@ -1725,7 +1725,7 @@ namespace BowSimulator.Flight.Recovery
                 if (current == null) return;
                 Delegate target = list[i];
                 if (!ReferenceEquals(current, snapshotAtStart) &&
-                    !EventDispatchCache.Contains(current, target, ref _cachedRecoveredKey, ref _cachedRecoveredList))
+                    !EventDispatchCache.HasHandler(current, target, ref _cachedRecoveredKey, ref _cachedRecoveredList))
                 {
                     continue;
                 }
@@ -1750,7 +1750,7 @@ namespace BowSimulator.Flight.Recovery
                 if (current == null) return;
                 Delegate target = list[i];
                 if (!ReferenceEquals(current, snapshotAtStart) &&
-                    !EventDispatchCache.Contains(current, target, ref _cachedPullCancelledKey, ref _cachedPullCancelledList))
+                    !EventDispatchCache.HasHandler(current, target, ref _cachedPullCancelledKey, ref _cachedPullCancelledList))
                 {
                     continue;
                 }
@@ -1775,7 +1775,7 @@ namespace BowSimulator.Flight.Recovery
                 if (current == null) return;
                 Delegate target = list[i];
                 if (!ReferenceEquals(current, snapshotAtStart) &&
-                    !EventDispatchCache.Contains(current, target, ref _cachedFadeStartedKey, ref _cachedFadeStartedList))
+                    !EventDispatchCache.HasHandler(current, target, ref _cachedFadeStartedKey, ref _cachedFadeStartedList))
                 {
                     continue;
                 }
@@ -1800,7 +1800,7 @@ namespace BowSimulator.Flight.Recovery
                 if (current == null) return;
                 Delegate target = list[i];
                 if (!ReferenceEquals(current, snapshotAtStart) &&
-                    !EventDispatchCache.Contains(current, target, ref _cachedFadeUpdatedKey, ref _cachedFadeUpdatedList))
+                    !EventDispatchCache.HasHandler(current, target, ref _cachedFadeUpdatedKey, ref _cachedFadeUpdatedList))
                 {
                     continue;
                 }
@@ -1825,7 +1825,7 @@ namespace BowSimulator.Flight.Recovery
                 if (current == null) return;
                 Delegate target = list[i];
                 if (!ReferenceEquals(current, snapshotAtStart) &&
-                    !EventDispatchCache.Contains(current, target, ref _cachedRemovedKey, ref _cachedRemovedList))
+                    !EventDispatchCache.HasHandler(current, target, ref _cachedRemovedKey, ref _cachedRemovedList))
                 {
                     continue;
                 }

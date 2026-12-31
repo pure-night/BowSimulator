@@ -617,7 +617,7 @@ namespace BowSimulator.Flight
 
                 Delegate target = list[i];
                 if (!ReferenceEquals(current, snapshotAtStart) &&
-                    !ContainsImpactHandler(slot, current, target))
+                    !HasImpactHandler(slot, current, target))
                 {
                     continue;
                 }
@@ -654,19 +654,19 @@ namespace BowSimulator.Flight
             return anyList;
         }
 
-        private bool ContainsImpactHandler(int slot, Delegate current, Delegate target)
+        private bool HasImpactHandler(int slot, Delegate current, Delegate target)
         {
             if (slot == 0)
             {
-                return EventDispatchCache.Contains(current, target, ref _cachedFirstImpactKey, ref _cachedFirstImpactList);
+                return EventDispatchCache.HasHandler(current, target, ref _cachedFirstImpactKey, ref _cachedFirstImpactList);
             }
 
             if (slot == 1)
             {
-                return EventDispatchCache.Contains(current, target, ref _cachedSubsequentImpactKey, ref _cachedSubsequentImpactList);
+                return EventDispatchCache.HasHandler(current, target, ref _cachedSubsequentImpactKey, ref _cachedSubsequentImpactList);
             }
 
-            return EventDispatchCache.Contains(current, target, ref _cachedAnyImpactKey, ref _cachedAnyImpactList);
+            return EventDispatchCache.HasHandler(current, target, ref _cachedAnyImpactKey, ref _cachedAnyImpactList);
         }
 
         private void DispatchFlightEnded(in ArrowFlightEndInfo endInfo)
@@ -693,7 +693,7 @@ namespace BowSimulator.Flight
 
                 Delegate target = list[i];
                 if (!ReferenceEquals(current, snapshotAtStart) &&
-                    !EventDispatchCache.Contains(current, target, ref _cachedFlightEndedKey, ref _cachedFlightEndedList))
+                    !EventDispatchCache.HasHandler(current, target, ref _cachedFlightEndedKey, ref _cachedFlightEndedList))
                 {
                     continue;
                 }

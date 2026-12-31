@@ -153,7 +153,7 @@ namespace BowSimulator.Scoring
                 }
 
                 Delegate target = list[i];
-                if (!ReferenceEquals(current, snapshotAtStart) && !ContainsOnChangedHandler(current, target))
+                if (!ReferenceEquals(current, snapshotAtStart) && !HasOnChangedHandler(current, target))
                 {
                     continue;
                 }
@@ -162,7 +162,7 @@ namespace BowSimulator.Scoring
             }
         }
 
-        private bool ContainsOnChangedHandler(Action current, Delegate target)
+        private bool HasOnChangedHandler(Action current, Delegate target)
         {
             if (!ReferenceEquals(current, _cachedOnChangedKey) || _cachedOnChangedList == null)
             {

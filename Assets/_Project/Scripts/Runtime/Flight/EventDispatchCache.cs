@@ -27,7 +27,7 @@ namespace BowSimulator.Flight
             return cachedList;
         }
 
-        public static bool Contains(Delegate current, Delegate target, ref Delegate cachedKey, ref Delegate[] cachedList)
+        public static bool HasHandler(Delegate current, Delegate target, ref Delegate cachedKey, ref Delegate[] cachedList)
         {
             if (current == null || target == null)
             {

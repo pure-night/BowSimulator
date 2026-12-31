@@ -1105,7 +1105,7 @@ namespace BowSimulator.Projectiles
                 if (current == null) return;
                 Delegate target = list[i];
                 if (!ReferenceEquals(current, snapshotAtStart) &&
-                    !EventDispatchCache.Contains(current, target, ref _cachedArrowLaunchedKey, ref _cachedArrowLaunchedList))
+                    !EventDispatchCache.HasHandler(current, target, ref _cachedArrowLaunchedKey, ref _cachedArrowLaunchedList))
                 {
                     continue;
                 }
@@ -1130,7 +1130,7 @@ namespace BowSimulator.Projectiles
                 if (current == null) return;
                 Delegate target = list[i];
                 if (!ReferenceEquals(current, snapshotAtStart) &&
-                    !EventDispatchCache.Contains(current, target, ref _cachedArrowImpactedKey, ref _cachedArrowImpactedList))
+                    !EventDispatchCache.HasHandler(current, target, ref _cachedArrowImpactedKey, ref _cachedArrowImpactedList))
                 {
                     continue;
                 }
