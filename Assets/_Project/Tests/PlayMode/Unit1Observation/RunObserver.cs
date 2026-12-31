@@ -34,11 +34,11 @@ namespace BowSimulator.Tests.PlayMode.Unit1Observation
             WeaponControllerBehaviour.OnSessionConsuming += HandleSessionConsuming;
             WeaponControllerBehaviour.OnSessionReleased += HandleSessionReleased;
             HandActions.OnMapCreated += HandleMapCreated;
-            ScoreSession.SessionCreated += HandleScoreCreated;
-            ScoreSession.ShotLaunched += HandleShotLaunched;
-            ScoreSession.RecordInserted += HandleRecordInserted;
-            ArrowSurfaceRegistry.RegistryCreated += HandleRegistryCreated;
-            ArrowFlightController.FlightStarted += HandleFlightStarted;
+            ScoreSession.OnSessionCreated += HandleScoreCreated;
+            ScoreSession.OnShotLaunched += HandleShotLaunched;
+            ScoreSession.OnRecordInserted += HandleRecordInserted;
+            ArrowSurfaceRegistry.OnRegistryCreated += HandleRegistryCreated;
+            ArrowFlightController.OnFlightStarted += HandleFlightStarted;
         }
 
         internal IReadOnlyList<WeaponExecutionSession> Sessions => _sessions;
@@ -93,11 +93,11 @@ namespace BowSimulator.Tests.PlayMode.Unit1Observation
             WeaponControllerBehaviour.OnSessionConsuming -= HandleSessionConsuming;
             WeaponControllerBehaviour.OnSessionReleased -= HandleSessionReleased;
             HandActions.OnMapCreated -= HandleMapCreated;
-            ScoreSession.SessionCreated -= HandleScoreCreated;
-            ScoreSession.ShotLaunched -= HandleShotLaunched;
-            ScoreSession.RecordInserted -= HandleRecordInserted;
-            ArrowSurfaceRegistry.RegistryCreated -= HandleRegistryCreated;
-            ArrowFlightController.FlightStarted -= HandleFlightStarted;
+            ScoreSession.OnSessionCreated -= HandleScoreCreated;
+            ScoreSession.OnShotLaunched -= HandleShotLaunched;
+            ScoreSession.OnRecordInserted -= HandleRecordInserted;
+            ArrowSurfaceRegistry.OnRegistryCreated -= HandleRegistryCreated;
+            ArrowFlightController.OnFlightStarted -= HandleFlightStarted;
             _sessions.Clear();
             _released.Clear();
             _firstDraws.Clear();

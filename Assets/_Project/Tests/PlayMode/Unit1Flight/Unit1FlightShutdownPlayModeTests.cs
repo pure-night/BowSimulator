@@ -612,11 +612,11 @@ namespace BowSimulator.Tests.PlayMode.Unit1Flight
             }
 
             _isSubscribed = true;
-            ScoreSession.SessionCreated += HandleSessionCreated;
-            ScoreSession.ShotLaunched += HandleShotLaunched;
-            ScoreSession.RecordInserted += HandleRecordInserted;
-            ArrowFlightController.FlightStarted += HandleFlightStarted;
-            ArrowSurfaceRegistry.RegistryCreated += HandleRegistryCreated;
+            ScoreSession.OnSessionCreated += HandleSessionCreated;
+            ScoreSession.OnShotLaunched += HandleShotLaunched;
+            ScoreSession.OnRecordInserted += HandleRecordInserted;
+            ArrowFlightController.OnFlightStarted += HandleFlightStarted;
+            ArrowSurfaceRegistry.OnRegistryCreated += HandleRegistryCreated;
         }
 
         private void UnsubscribeStaticContracts()
@@ -627,11 +627,11 @@ namespace BowSimulator.Tests.PlayMode.Unit1Flight
             }
 
             _isSubscribed = false;
-            ScoreSession.SessionCreated -= HandleSessionCreated;
-            ScoreSession.ShotLaunched -= HandleShotLaunched;
-            ScoreSession.RecordInserted -= HandleRecordInserted;
-            ArrowFlightController.FlightStarted -= HandleFlightStarted;
-            ArrowSurfaceRegistry.RegistryCreated -= HandleRegistryCreated;
+            ScoreSession.OnSessionCreated -= HandleSessionCreated;
+            ScoreSession.OnShotLaunched -= HandleShotLaunched;
+            ScoreSession.OnRecordInserted -= HandleRecordInserted;
+            ArrowFlightController.OnFlightStarted -= HandleFlightStarted;
+            ArrowSurfaceRegistry.OnRegistryCreated -= HandleRegistryCreated;
         }
 
         private void HandleSessionCreated(ScoreSession session) => _createdSessions.Add(session);

@@ -60,7 +60,7 @@ namespace BowSimulator.Flight
 
 #if UNITY_INCLUDE_TESTS
         public static ID5FlightObserver D5Observer { get; set; }
-        public static event Action<ArrowFlightController> FlightStarted;
+        public static event Action<ArrowFlightController> OnFlightStarted;
         private ArrowFlightSimulation.D5FixedStepCallback _d5StepCallback;
 #endif
 
@@ -299,7 +299,7 @@ namespace BowSimulator.Flight
             observer?.OnLaunchComplete(this, in launchParams);
             if (!_isShutdownBlocked && _simulation.IsFlying)
             {
-                FlightStarted?.Invoke(this);
+                OnFlightStarted?.Invoke(this);
             }
 #endif
         }

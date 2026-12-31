@@ -24,15 +24,15 @@ namespace BowSimulator.Scoring
         public event Action OnChanged;
 
 #if UNITY_INCLUDE_TESTS
-        public static event Action<ScoreSession> SessionCreated;
-        public static event Action<ScoreSession> ShotLaunched;
-        public static event Action<ScoreSession> RecordInserted;
+        public static event Action<ScoreSession> OnSessionCreated;
+        public static event Action<ScoreSession> OnShotLaunched;
+        public static event Action<ScoreSession> OnRecordInserted;
 #endif
 
         public ScoreSession()
         {
 #if UNITY_INCLUDE_TESTS
-            SessionCreated?.Invoke(this);
+            OnSessionCreated?.Invoke(this);
 #endif
         }
 
@@ -63,7 +63,7 @@ namespace BowSimulator.Scoring
             ticket.Begin(this, _generation, tip, hasAssist);
             Shots++;
 #if UNITY_INCLUDE_TESTS
-            ShotLaunched?.Invoke(this);
+            OnShotLaunched?.Invoke(this);
 #endif
             InvokeChanged();
         }
@@ -82,7 +82,7 @@ namespace BowSimulator.Scoring
             _plot[index, _hits[index]++ % PlotCapacity] = record;
             Total += record.Points;
 #if UNITY_INCLUDE_TESTS
-            RecordInserted?.Invoke(this);
+            OnRecordInserted?.Invoke(this);
 #endif
             InvokeChanged();
             return true;

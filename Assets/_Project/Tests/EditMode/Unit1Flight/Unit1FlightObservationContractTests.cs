@@ -36,9 +36,9 @@ namespace BowSimulator.Tests.EditMode.Unit1Flight
                 observedInserted = s;
             }
 
-            ScoreSession.SessionCreated += HandleCreated;
-            ScoreSession.ShotLaunched += HandleLaunched;
-            ScoreSession.RecordInserted += HandleInserted;
+            ScoreSession.OnSessionCreated += HandleCreated;
+            ScoreSession.OnShotLaunched += HandleLaunched;
+            ScoreSession.OnRecordInserted += HandleInserted;
             try
             {
                 var session = new ScoreSession();
@@ -81,9 +81,9 @@ namespace BowSimulator.Tests.EditMode.Unit1Flight
             }
             finally
             {
-                ScoreSession.SessionCreated -= HandleCreated;
-                ScoreSession.ShotLaunched -= HandleLaunched;
-                ScoreSession.RecordInserted -= HandleInserted;
+                ScoreSession.OnSessionCreated -= HandleCreated;
+                ScoreSession.OnShotLaunched -= HandleLaunched;
+                ScoreSession.OnRecordInserted -= HandleInserted;
             }
 
             var afterSession = new ScoreSession();
@@ -109,7 +109,7 @@ namespace BowSimulator.Tests.EditMode.Unit1Flight
 
             GameObject surfaceGo = null;
             GameObject ignoredGo = null;
-            ArrowSurfaceRegistry.RegistryCreated += HandleCreated;
+            ArrowSurfaceRegistry.OnRegistryCreated += HandleCreated;
             try
             {
                 var registry = new ArrowSurfaceRegistry();
@@ -150,7 +150,7 @@ namespace BowSimulator.Tests.EditMode.Unit1Flight
             }
             finally
             {
-                ArrowSurfaceRegistry.RegistryCreated -= HandleCreated;
+                ArrowSurfaceRegistry.OnRegistryCreated -= HandleCreated;
                 if (surfaceGo != null) UnityEngine.Object.DestroyImmediate(surfaceGo);
                 if (ignoredGo != null) UnityEngine.Object.DestroyImmediate(ignoredGo);
             }
@@ -172,7 +172,7 @@ namespace BowSimulator.Tests.EditMode.Unit1Flight
             }
 
             GameObject go = null;
-            ArrowFlightController.FlightStarted += HandleFlightStarted;
+            ArrowFlightController.OnFlightStarted += HandleFlightStarted;
             try
             {
                 go = new GameObject("Unit1FlightControllerProbe");
@@ -200,7 +200,7 @@ namespace BowSimulator.Tests.EditMode.Unit1Flight
             }
             finally
             {
-                ArrowFlightController.FlightStarted -= HandleFlightStarted;
+                ArrowFlightController.OnFlightStarted -= HandleFlightStarted;
                 if (go != null) UnityEngine.Object.DestroyImmediate(go);
             }
 

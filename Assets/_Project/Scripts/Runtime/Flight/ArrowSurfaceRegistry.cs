@@ -16,7 +16,7 @@ namespace BowSimulator.Flight
             new HashSet<Collider>();
 
 #if UNITY_INCLUDE_TESTS
-        public static event Action<ArrowSurfaceRegistry> RegistryCreated;
+        public static event Action<ArrowSurfaceRegistry> OnRegistryCreated;
 #endif
 
         public int SurfaceCount => _surfaceByCollider.Count;
@@ -25,7 +25,7 @@ namespace BowSimulator.Flight
         public ArrowSurfaceRegistry()
         {
 #if UNITY_INCLUDE_TESTS
-            RegistryCreated?.Invoke(this);
+            OnRegistryCreated?.Invoke(this);
 #endif
         }
 

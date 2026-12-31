@@ -80,8 +80,8 @@ namespace BowSimulator.Tests.EditMode.Unit1Flight
             void HandleLaunched(ScoreSession _) => launchedEvents++;
             void HandleInserted(ScoreSession _) => insertedEvents++;
 
-            ScoreSession.ShotLaunched += HandleLaunched;
-            ScoreSession.RecordInserted += HandleInserted;
+            ScoreSession.OnShotLaunched += HandleLaunched;
+            ScoreSession.OnRecordInserted += HandleInserted;
             try
             {
                 var ticket = new ShotTicket();
@@ -130,8 +130,8 @@ namespace BowSimulator.Tests.EditMode.Unit1Flight
             }
             finally
             {
-                ScoreSession.ShotLaunched -= HandleLaunched;
-                ScoreSession.RecordInserted -= HandleInserted;
+                ScoreSession.OnShotLaunched -= HandleLaunched;
+                ScoreSession.OnRecordInserted -= HandleInserted;
             }
         }
     }
