@@ -16,6 +16,17 @@ namespace BowSimulator.Weapons
 
         public event Action<ArrowShotResult> OnArrowFired;
 
+#if UNITY_INCLUDE_TESTS
+        /// <summary>시험 전용 읽기 관찰점. 실제 무기 세션을 만든 직후 알립니다.</summary>
+        public static event Action<WeaponExecutionSession> OnSessionCreated;
+
+        /// <summary>시험 전용 읽기 관찰점. 세션이 한 프레임을 소비하기 직전에 알립니다.</summary>
+        public static event Action<WeaponExecutionSession> OnSessionConsuming;
+
+        /// <summary>시험 전용 읽기 관찰점. 연결을 끊고 세션을 놓은 직후 알립니다.</summary>
+        public static event Action<WeaponExecutionSession> OnSessionReleased;
+#endif
+
         public WeaponExecutionSession Session
         {
             get
@@ -66,11 +77,17 @@ namespace BowSimulator.Weapons
                 leftGripMode ?? _initialLeftGripMode,
                 rightGripMode ?? _initialRightGripMode);
             _session.OnArrowFired += HandleArrowFired;
+#if UNITY_INCLUDE_TESTS
+            OnSessionCreated?.Invoke(_session);
+#endif
         }
 
         public WeaponFrameOutput StepFrame(in WeaponFrameInput input)
         {
             EnsureInitialized();
+#if UNITY_INCLUDE_TESTS
+            OnSessionConsuming?.Invoke(_session);
+#endif
             _lastOutput = _session.Step(in input);
             return _lastOutput;
         }
@@ -99,7 +116,13 @@ namespace BowSimulator.Weapons
             if (_session == null) return;
             _session.Motion = null;
             _session.OnArrowFired -= HandleArrowFired;
+#if UNITY_INCLUDE_TESTS
+            var released = _session;
+#endif
             _session = null;
+#if UNITY_INCLUDE_TESTS
+            OnSessionReleased?.Invoke(released);
+#endif
         }
 
         private void OnDestroy()

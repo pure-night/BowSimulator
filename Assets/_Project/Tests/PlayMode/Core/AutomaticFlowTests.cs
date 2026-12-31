@@ -2,10 +2,10 @@ using System.Collections;
 using BowSimulator.Core;
 using BowSimulator.Flight;
 using BowSimulator.Settings;
+using BowSimulator.Tests.PlayMode.Unit1Observation;
 using BowSimulator.Weapons;
 using NUnit.Framework;
 using UnityEngine;
-using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 
@@ -18,6 +18,7 @@ namespace BowSimulator.Tests.PlayMode.Core
         private RangeGame _game;
         private RangePreferences _preferences;
         private string _prefix;
+        private RunObserver _observer;
         private bool _hasEarlySession;
 
         private void Configure(Scene scene, LoadSceneMode mode)
@@ -29,8 +30,7 @@ namespace BowSimulator.Tests.PlayMode.Core
             {
                 _game = root.GetComponentInChildren<RangeGame>(true);
                 if (!_game) continue;
-                var weapon = _game.GetComponent<WeaponControllerBehaviour>();
-                _hasEarlySession = weapon && FlowProbe.Read<object>(weapon, "_session") != null;
+                _hasEarlySession = _observer.Sessions.Count > 0;
                 _game.BindPreferences(_preferences);
                 return;
             }
@@ -43,12 +43,17 @@ namespace BowSimulator.Tests.PlayMode.Core
             _prefix = "Flow." + System.Guid.NewGuid().ToString("N") + ".";
             _preferences = new RangePreferences(_prefix);
             _preferences.Set(RangeOption.DrawCentimeters, 57);
+            _observer = new RunObserver();
             SceneManager.sceneLoaded += Configure;
             yield return SceneManager.LoadSceneAsync(0, LoadSceneMode.Additive);
             SceneManager.sceneLoaded -= Configure;
             yield return null;
             Assert.IsFalse(_hasEarlySession);
-            Assert.AreEqual(57, _game.GetComponent<WeaponControllerBehaviour>().Session.PersonalDrawSettings.ActiveMaxDrawCm);
+            var session = _observer.Session;
+            Assert.AreEqual(57, session.PersonalDrawSettings.ActiveMaxDrawCm);
+            Assert.AreEqual(57, _observer.FirstDrawOf(session));
+            Assert.AreSame(session, _game.GetComponent<WeaponControllerBehaviour>().Session);
+            _observer.AssertSingleRun(2);
         }
 
         [UnityTearDown]
@@ -57,6 +62,7 @@ namespace BowSimulator.Tests.PlayMode.Core
             SceneManager.sceneLoaded -= Configure;
             if (_previous.isLoaded) SceneManager.SetActiveScene(_previous);
             if (_scene.IsValid() && _scene.isLoaded) yield return SceneManager.UnloadSceneAsync(_scene);
+            _observer.Dispose();
             for (int i = 0; i < RangePreferences.Count; i++)
                 PlayerPrefs.DeleteKey(_prefix + RangePreferences.Key((RangeOption)i));
             PlayerPrefs.Save();
@@ -90,10 +96,8 @@ namespace BowSimulator.Tests.PlayMode.Core
         [UnityTest]
         public IEnumerator DeviceActionsAndAutoFlightStopOnDispose()
         {
-            var flow = FlowProbe.Read<object>(_game, "_game");
-            var input = FlowProbe.Read<object>(flow, "_input");
-            var left = FlowProbe.Read<InputActionMap>(FlowProbe.Read<object>(input, "_left"), "_actions");
-            var right = FlowProbe.Read<InputActionMap>(FlowProbe.Read<object>(input, "_right"), "_actions");
+            var left = _observer.LeftMap;
+            var right = _observer.RightMap;
             Assert.IsTrue(left.enabled && right.enabled);
             var arrows = _game.Arrows;
             int id = arrows.FireArrowForTest(new ArrowLaunchParams(new Vector3(0, 3, 0), Vector3.forward, 30));
@@ -110,6 +114,8 @@ namespace BowSimulator.Tests.PlayMode.Core
             Assert.IsFalse(right.enabled);
             Assert.AreEqual(0, arrows.ActiveArrowCount);
             Assert.IsNull(FlowProbe.Read<object>(_preferences, "OnChanged"));
+            CollectionAssert.AreEqual(new[] { _observer.Session }, _observer.Released);
+            _observer.AssertSingleRun(2);
         }
     }
 }

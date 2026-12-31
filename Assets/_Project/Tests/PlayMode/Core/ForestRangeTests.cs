@@ -5,6 +5,7 @@ using BowSimulator.Settings;
 using BowSimulator.Flight;
 using BowSimulator.Gear;
 using BowSimulator.RangeArt;
+using BowSimulator.Tests.PlayMode.Unit1Observation;
 using BowSimulator.VR;
 using BowSimulator.Weapons;
 using NUnit.Framework;
@@ -23,6 +24,7 @@ namespace BowSimulator.Tests.PlayMode.Core
         private XROrigin _rig;
         private double _now;
         private RangePreferences _options;
+        private RunObserver _observer;
 
         private void Configure(Scene scene, LoadSceneMode mode)
         {
@@ -49,6 +51,7 @@ namespace BowSimulator.Tests.PlayMode.Core
         public IEnumerator Open()
         {
             Assert.That(SceneUtility.GetScenePathByBuildIndex(0), Is.EqualTo("Assets/_Project/Scenes/ForestRange.unity"));
+            _observer = new RunObserver();
             SceneManager.sceneLoaded += Configure;
             yield return SceneManager.LoadSceneAsync(0, LoadSceneMode.Additive);
             SceneManager.sceneLoaded -= Configure;
@@ -59,6 +62,9 @@ namespace BowSimulator.Tests.PlayMode.Core
             _rig = FindInScene<XROrigin>();
             _now = Time.unscaledTimeAsDouble;
             Physics.SyncTransforms();
+            _observer.AssertSingleRun(0);
+            Assert.AreEqual(0, _observer.ConsumedFrames);
+            Assert.AreEqual(default(WeaponFrameOutput), _game.LastFrame);
         }
 
         [UnityTearDown]
@@ -66,6 +72,7 @@ namespace BowSimulator.Tests.PlayMode.Core
         {
             SceneManager.sceneLoaded -= Configure;
             if (_scene.IsValid() && _scene.isLoaded) yield return SceneManager.UnloadSceneAsync(_scene);
+            _observer.Dispose();
         }
 
         private WeaponFrameOutput Step(Vector3 bow, Vector3 hand, float grip, float stringGrip,
@@ -437,7 +444,10 @@ namespace BowSimulator.Tests.PlayMode.Core
             var manager = FlowProbe.Read<object>(_game, "_game");
             var ui = FlowProbe.Read<object>(manager, "_ui");
             var menu = FlowProbe.Read<object>(ui, "_menu");
-            var registry = FlowProbe.Read<ArrowSurfaceRegistry>(manager, "_surfaces");
+            var registry = _observer.Registry;
+            var oldScore = _game.Score;
+            Assert.AreSame(_observer.Session, session);
+            Assert.AreSame(_observer.Score, oldScore);
             var target = _range.GetTargetFace(0);
             int id = arrows.FireArrowForTest(new ArrowLaunchParams(target.position + target.forward * 2f,
                 -target.forward, 48f));
@@ -445,15 +455,19 @@ namespace BowSimulator.Tests.PlayMode.Core
             Assert.IsNotNull(FlowProbe.Read<object>(flight, "OnFlightEnded"));
             Assert.IsNotNull(FlowProbe.Read<object>(_options, "OnChanged"));
             Assert.IsNotNull(FlowProbe.Read<object>(travel, "OnPrepare"));
-            Assert.IsNotNull(FlowProbe.Read<object>(_game.Score, "OnChanged"));
+            Assert.IsNotNull(FlowProbe.Read<object>(oldScore, "OnChanged"));
             Assert.Greater(arrows.BoundSurfaceCount, 0);
+            Assert.IsTrue(root && menuRoot);
+            Assert.AreEqual(1, _observer.LaunchesOf(oldScore));
+            Assert.AreEqual(0, oldScore.Entries);
             _game.Dispose();
             _game.Dispose();
             Assert.IsNull(session.Motion);
             Assert.IsNull(FlowProbe.Read<object>(travel, "OnPrepare"));
             Assert.IsNull(FlowProbe.Read<object>(session, "OnArrowFired"));
             Assert.IsNull(FlowProbe.Read<object>(_options, "OnChanged"));
-            Assert.IsNull(FlowProbe.Read<object>(_game.Score, "OnChanged"));
+            Assert.IsNull(FlowProbe.Read<object>(oldScore, "OnChanged"));
+            Assert.IsNull(_game.Score);
             Assert.IsNull(FlowProbe.Read<object>(menu, "OnRecall"));
             Assert.IsNull(FlowProbe.Read<object>(ui, "OnRecallRequested"));
             Assert.IsNull(FlowProbe.Read<object>(flight, "OnFlightEnded"));
@@ -469,7 +483,11 @@ namespace BowSimulator.Tests.PlayMode.Core
             Assert.IsFalse(root.gameObject.activeSelf);
             yield return null;
             Assert.IsTrue(root == null && menuRoot == null);
-            Assert.AreEqual(0, _game.Score.Entries);
+            Assert.AreEqual(0, oldScore.Entries);
+            Assert.IsNull(_game.Score);
+            CollectionAssert.AreEqual(new[] { session }, _observer.Released);
+            Assert.AreEqual(0, _observer.RecordsOf(oldScore));
+            _observer.AssertSingleRun(0);
         }
 
         [Test]

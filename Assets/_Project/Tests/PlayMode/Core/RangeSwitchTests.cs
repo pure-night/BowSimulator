@@ -7,6 +7,7 @@ using BowSimulator.Flight;
 using BowSimulator.Gear;
 using BowSimulator.RangeArt;
 using BowSimulator.Settings;
+using BowSimulator.Tests.PlayMode.Unit1Observation;
 using BowSimulator.UI;
 using BowSimulator.VR;
 using BowSimulator.Weapons;
@@ -26,6 +27,7 @@ namespace BowSimulator.Tests.PlayMode.Core
         private GameObject _source;
         private RangePrefabCatalog _catalog;
         private RangePreferences _preferences;
+        private RunObserver _observer;
         private System.Action _configure;
         private double _now;
         private bool _isManual;
@@ -36,9 +38,6 @@ namespace BowSimulator.Tests.PlayMode.Core
             Assert.AreEqual(1, items.Length, typeof(T).Name);
             return items[0];
         }
-
-        private object Flow => FlowProbe.Read<object>(_entry, "_game");
-        private ArrowSurfaceRegistry Registry => FlowProbe.Read<ArrowSurfaceRegistry>(Flow, "_surfaces");
 
         private void HandleLoad(Scene scene, LoadSceneMode mode)
         {
@@ -60,6 +59,8 @@ namespace BowSimulator.Tests.PlayMode.Core
                 if (isActive) SceneManager.SetActiveScene(_range);
                 configure?.Invoke();
             };
+            _observer?.Dispose();
+            _observer = new RunObserver();
             SceneManager.sceneLoaded += HandleLoad;
             yield return SceneManager.LoadSceneAsync(0, LoadSceneMode.Additive);
             SceneManager.sceneLoaded -= HandleLoad;
@@ -78,6 +79,8 @@ namespace BowSimulator.Tests.PlayMode.Core
             SceneManager.sceneLoaded -= HandleLoad;
             SceneManager.SetActiveScene(_host);
             if (_range.isLoaded) yield return SceneManager.UnloadSceneAsync(_range);
+            _observer?.Dispose();
+            _observer = null;
             if (_source) Object.Destroy(_source);
             if (_catalog) Object.Destroy(_catalog);
             yield return null;
@@ -168,7 +171,7 @@ namespace BowSimulator.Tests.PlayMode.Core
                 var rig = One<RangeRigTemplate>();
                 var light = One<Light>();
                 Assert.AreEqual(_host, SceneManager.GetActiveScene());
-                Assert.IsNull(FlowProbe.Read<object>(Flow, "_input"));
+                _observer.AssertSingleRun(0);
                 Assert.IsFalse(light.enabled || rig.Driver.enabled || rig.Eyes.enabled);
                 Assert.AreSame(sun, RenderSettings.sun);
                 Assert.AreEqual(Color.green, RenderSettings.fogColor);
@@ -177,11 +180,11 @@ namespace BowSimulator.Tests.PlayMode.Core
                     SceneManager.SetActiveScene(_range);
                     Assert.IsTrue(light.enabled && rig.Eyes.enabled && rig.Driver.enabled);
                     Assert.AreSame(light, RenderSettings.sun);
-                    var input = FlowProbe.Read<object>(Flow, "_input");
-                    var left = FlowProbe.Read<InputActionMap>(FlowProbe.Read<object>(input, "_left"), "_actions");
-                    Assert.IsTrue(left.enabled);
+                    var left = _observer.LeftMap;
+                    var right = _observer.RightMap;
+                    Assert.IsTrue(left.enabled && right.enabled);
                     SceneManager.SetActiveScene(_host);
-                    Assert.IsFalse(light.enabled || rig.Driver.enabled || rig.Eyes.enabled || left.enabled);
+                    Assert.IsFalse(light.enabled || rig.Driver.enabled || rig.Eyes.enabled || left.enabled || right.enabled);
                     Assert.AreSame(sun, RenderSettings.sun);
                     Assert.AreEqual(Color.green, RenderSettings.fogColor);
                     Assert.AreEqual(Color.red, RenderSettings.ambientSkyColor);
@@ -192,6 +195,8 @@ namespace BowSimulator.Tests.PlayMode.Core
                 SceneManager.SetActiveScene(_range);
                 Assert.AreSame(initialSun, RenderSettings.sun);
                 Assert.AreEqual(initialFog, RenderSettings.fog);
+                Assert.IsFalse(_observer.LeftMap.enabled || _observer.RightMap.enabled);
+                _observer.AssertSingleRun(2);
             }
             finally
             {
@@ -269,6 +274,7 @@ namespace BowSimulator.Tests.PlayMode.Core
         {
             yield return Load();
             var map = One<RangeVisual>();
+            var registry = _observer.Registry;
             var counts = new int[5];
             var colliders = map.GetComponentsInChildren<Collider>(true);
             Assert.AreEqual(88, colliders.Length);
@@ -277,7 +283,7 @@ namespace BowSimulator.Tests.PlayMode.Core
                 ArrowSurfaceKind.ThickWoodBox, ArrowSurfaceKind.ThinWoodBoard, ArrowSurfaceKind.SoilGrass };
             foreach (var collider in colliders)
             {
-                Assert.IsTrue(Registry.TryGetSurface(collider, out var surface), collider.name);
+                Assert.IsTrue(registry.TryGetSurface(collider, out var surface), collider.name);
                 var expected = collider.GetComponentInParent<RangeSurface>();
                 Assert.AreEqual(materials[(int)expected.Kind], surface.MaterialData.SurfaceKind);
                 counts[(int)surface.MaterialData.SurfaceKind]++;
@@ -293,7 +299,7 @@ namespace BowSimulator.Tests.PlayMode.Core
                 Assert.AreEqual(10, _entry.Score.Recent(0).Points);
             }
             Assert.AreEqual(50, _entry.Score.Total);
-            var ui = FlowProbe.Read<object>(Flow, "_ui");
+            var ui = FlowProbe.Read<object>(FlowProbe.Read<object>(_entry, "_game"), "_ui");
             var board = FlowProbe.Read<RangeScoreboard>(ui, "_board");
             Assert.AreEqual(1, map.ScoreboardScreenAnchor.childCount);
             Assert.AreEqual(0.004f, map.ScoreboardScreenAnchor.GetChild(0).localPosition.magnitude, 0.00001f);
@@ -322,7 +328,10 @@ namespace BowSimulator.Tests.PlayMode.Core
                     -target.forward, 48), false);
                 arrows.StepSimulation(0.1f);
                 Assert.AreEqual(10, _entry.Score.Total);
-                var registry = Registry;
+                var registry = _observer.Registry;
+                var score = _observer.Score;
+                Assert.AreSame(score, _entry.Score);
+                Assert.AreEqual(1, _observer.RecordsOf(score));
                 var marker = _entry.GetComponentInChildren<MarkerVisual>(true);
                 var board = map.ScoreboardScreenAnchor.GetChild(0);
                 Assert.IsTrue(marker && board);
@@ -333,6 +342,8 @@ namespace BowSimulator.Tests.PlayMode.Core
                 Assert.AreEqual(0, arrows.ActiveArrowCount);
                 Assert.AreEqual(0, FlowProbe.Read<IDictionary>(registry, "_surfaceByCollider").Count);
                 Assert.IsNull(FlowProbe.Read<object>(_preferences, "OnChanged"));
+                Assert.IsNull(FlowProbe.Read<object>(score, "OnChanged"));
+                CollectionAssert.AreEqual(new[] { _observer.Session }, _observer.Released);
                 yield return null;
                 yield return null;
                 Assert.IsTrue(!map && !sun && !marker && !board && !rig);
@@ -360,6 +371,9 @@ namespace BowSimulator.Tests.PlayMode.Core
             Assert.AreEqual(1, provider.Releases);
             Assert.AreSame(previous, RenderSettings.sun);
             Assert.IsNull(FlowProbe.Read<object>(_preferences, "OnChanged"));
+            Assert.AreEqual(0, _observer.Sessions.Count);
+            Assert.AreEqual(0, _observer.MapCount);
+            _observer.AssertNoShots();
         }
 
         private void BreakMap(string fault)
@@ -382,17 +396,65 @@ namespace BowSimulator.Tests.PlayMode.Core
             _entry.BindProvider(new CatalogPrefabProvider(_catalog, _entry.Config));
         }
 
+        // 실패의 "없음"이 관찰 누락이 아님을 같은 관찰자로 먼저 보인다.
+        private IEnumerator ObserveNormalRun()
+        {
+            yield return Load(true, false);
+            Assert.IsTrue(_entry.IsReady);
+            _observer.AssertSingleRun(2);
+            Assert.IsTrue(_observer.LeftMap.enabled && _observer.RightMap.enabled);
+            Assert.AreEqual(2, EnabledHandMaps());
+            Assert.Greater(FlowProbe.Read<IDictionary>(_observer.Registry, "_surfaceByCollider").Count, 0);
+            var score = _entry.Score;
+            Assert.AreSame(_observer.Score, score);
+            var target = One<RangeVisual>().GetTargetFace(0);
+            _entry.Arrows.FireArrowForTest(new ArrowLaunchParams(target.position + target.forward * 2,
+                -target.forward, 48), false);
+            for (float time = 0; time < 2f && score.Entries == 0; time += Time.deltaTime) yield return null;
+            Assert.AreEqual(1, _observer.Flights.Count);
+            Assert.AreEqual(1, _observer.LaunchesOf(score));
+            Assert.AreEqual(1, _observer.RecordsOf(score));
+            Assert.AreEqual(10, score.Total);
+            _entry.Dispose();
+            CollectionAssert.AreEqual(new[] { _observer.Session }, _observer.Released);
+            Assert.AreEqual(0, EnabledHandMaps());
+            SceneManager.SetActiveScene(_host);
+            yield return SceneManager.UnloadSceneAsync(_range);
+        }
+
+        private static int EnabledHandMaps()
+        {
+            var maps = new HashSet<InputActionMap>();
+            foreach (var action in InputSystem.ListEnabledActions())
+                if (action.actionMap != null && action.actionMap.name is "LeftHand" or "RightHand") maps.Add(action.actionMap);
+            return maps.Count;
+        }
+
         private IEnumerator Failure(string fault)
         {
+            yield return ObserveNormalRun();
+            string message = null;
+            void HandleLog(string text, string trace, LogType type)
+            {
+                if (type == LogType.Error) message = text;
+            }
             LogAssert.Expect(LogType.Error, new Regex("ForestRange initialization: .*" + fault));
             Color sky = default;
             Material skybox = null;
-            yield return Load(true, false, () =>
+            Application.logMessageReceived += HandleLog;
+            try
             {
-                sky = RenderSettings.ambientSkyColor;
-                skybox = RenderSettings.skybox;
-                BreakMap(fault);
-            });
+                yield return Load(true, false, () =>
+                {
+                    sky = RenderSettings.ambientSkyColor;
+                    skybox = RenderSettings.skybox;
+                    BreakMap(fault);
+                });
+            }
+            finally { Application.logMessageReceived -= HandleLog; }
+            // "Range"는 다른 두 원인의 글에도 들어 있어 첫 줄 전체로 원인을 가른다.
+            Assert.AreEqual("ForestRange initialization: System.InvalidOperationException: " + fault,
+                message.Split('\n')[0].TrimEnd('\r'));
             _entry.Dispose();
             _entry.Dispose();
             Assert.IsFalse(_entry.IsReady);
@@ -400,11 +462,30 @@ namespace BowSimulator.Tests.PlayMode.Core
             Assert.AreSame(skybox, RenderSettings.skybox);
             Assert.IsNull(RenderSettings.sun);
             Assert.IsFalse(RenderSettings.fog);
-            Assert.IsNull(FlowProbe.Read<object>(Flow, "_input"));
-            Assert.AreEqual(0, FlowProbe.Read<IDictionary>(Registry, "_surfaceByCollider").Count);
-            Assert.AreEqual(0, _entry.Score.Shots);
+            Assert.AreEqual(0, _observer.MapCount);
+            Assert.AreEqual(0, EnabledHandMaps());
+            foreach (var registry in _observer.Registries)
+            {
+                Assert.AreEqual(0, FlowProbe.Read<IDictionary>(registry, "_surfaceByCollider").Count);
+                Assert.AreEqual(0, FlowProbe.Read<HashSet<Collider>>(registry, "_ignoredColliders").Count);
+            }
+            _observer.AssertNoShots();
+            foreach (var score in _observer.Scores) Assert.IsNull(FlowProbe.Read<object>(score, "OnChanged"));
+            CollectionAssert.AreEqual(_observer.Sessions, _observer.Released);
+            Assert.IsNull(FlowProbe.Read<object>(_preferences, "OnChanged"));
+            Assert.IsNull(_entry.Score);
+            Assert.IsNull(_entry.Arrows);
+            Assert.IsNull(_entry.Gear);
+            Assert.IsNull(_entry.MenuAnchor);
             Assert.AreEqual(0, _entry.transform.childCount);
             Assert.IsNull(_entry.GetComponent<WeaponControllerBehaviour>());
+            SceneManager.SetActiveScene(_host);
+            SceneManager.SetActiveScene(_range);
+            yield return null;
+            Assert.AreEqual(0, _observer.MapCount);
+            Assert.AreEqual(sky, RenderSettings.ambientSkyColor);
+            Assert.IsNull(RenderSettings.sun);
+            _observer.AssertNoShots();
         }
 
         [UnityTest]
