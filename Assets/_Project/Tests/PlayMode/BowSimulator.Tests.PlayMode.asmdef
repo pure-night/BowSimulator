@@ -10,7 +10,8 @@
     "Unity.XR.CoreUtils",
     "UnityEngine.UI",
     "Unity.XR.Interaction.Toolkit",
-    "Unity.InputSystem"
+    "Unity.InputSystem",
+    "VContainer"
   ],
   "includePlatforms": [],
   "overrideReferences": true,

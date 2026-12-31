@@ -146,13 +146,15 @@ namespace BowSimulator.Core
             if (_rig.Eyes) _rig.Eyes.enabled = isActive;
         }
 
-        public void Dispose()
+        public void Dispose() => Dispose(isEngineUnload: false);
+
+        internal void Dispose(bool isEngineUnload)
         {
             if (_isDisposed) return;
             _isDisposed = true;
             _lighting?.Restore();
             if (Root) Root.gameObject.SetActive(false);
-            if (!_owner || !_owner.scene.isLoaded) return;
+            if (isEngineUnload || !_owner || !_owner.scene.isLoaded) return;
             if (Weapon) Object.Destroy(Weapon);
             if (Root) Object.Destroy(Root.gameObject);
         }

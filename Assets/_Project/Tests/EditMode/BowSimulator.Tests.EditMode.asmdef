@@ -12,7 +12,8 @@
     "Unity.XR.Interaction.Toolkit",
     "Unity.XR.Management.Editor",
     "Unity.XR.OpenXR.Editor",
-    "Unity.InputSystem"
+    "Unity.InputSystem",
+    "VContainer"
   ],
   "includePlatforms": [
     "Editor"

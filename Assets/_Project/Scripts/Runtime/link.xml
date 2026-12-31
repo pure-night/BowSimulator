@@ -1,0 +1,31 @@
+<linker>
+  <!-- 단위 1 IL2CPP/AOT 최소 보존 설정: 전역 스트리핑 비활성화 없이 VContainer 주입·조립 타입만 명시 보존 -->
+  <assembly fullname="VContainer">
+    <type fullname="VContainer.Container" preserve="all"/>
+    <type fullname="VContainer.ScopedContainer" preserve="all"/>
+    <type fullname="VContainer.ContainerBuilder" preserve="all"/>
+    <type fullname="VContainer.ScopedContainerBuilder" preserve="all"/>
+    <type fullname="VContainer.Unity.LifetimeScope" preserve="all"/>
+    <type fullname="VContainer.Internal.ReflectionInjector" preserve="all"/>
+    <type fullname="VContainer.Internal.InjectorCache" preserve="all"/>
+    <type fullname="VContainer.Internal.TypeAnalyzer" preserve="all"/>
+    <type fullname="VContainer.Internal.InstanceProvider" preserve="all"/>
+    <type fullname="VContainer.Internal.ExistingInstanceProvider" preserve="all"/>
+    <type fullname="VContainer.Internal.FuncInstanceProvider" preserve="all"/>
+    <type fullname="VContainer.Internal.ContainerInstanceProvider" preserve="all"/>
+  </assembly>
+  <assembly fullname="BowSimulator.Runtime">
+    <type fullname="BowSimulator.Composition.ManualLifetimeScope" preserve="all"/>
+    <type fullname="BowSimulator.Composition.MapSharedRegistry" preserve="all"/>
+    <type fullname="BowSimulator.Composition.FacilityOpeningHandle" preserve="all"/>
+    <type fullname="BowSimulator.Composition.SaveStartupSelector" preserve="all"/>
+    <type fullname="BowSimulator.Composition.InputStartupValidator" preserve="all"/>
+    <type fullname="BowSimulator.Composition.WeaponStartupValidator" preserve="all"/>
+    <type fullname="BowSimulator.Composition.GearStartupValidator" preserve="all"/>
+    <type fullname="BowSimulator.Composition.ProjectileStartupValidator" preserve="all"/>
+    <type fullname="BowSimulator.Composition.UIStartupValidator" preserve="all"/>
+    <type fullname="BowSimulator.Composition.MapPlayerReadinessValidator" preserve="all"/>
+    <type fullname="BowSimulator.Composition.MapWorldReadinessValidator" preserve="all"/>
+    <type fullname="BowSimulator.Composition.MapGameFlowFactory" preserve="all"/>
+  </assembly>
+</linker>
