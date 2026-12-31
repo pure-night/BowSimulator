@@ -22,6 +22,11 @@ namespace BowSimulator.Core
         public RangeGameConfig Config => _config;
         public bool IsReady { get; private set; }
 
+#if UNITY_INCLUDE_TESTS
+        public static Action<GameManager> D5BeforeUpdate { get; set; }
+        public static Action<GameManager> D5AfterUpdate { get; set; }
+#endif
+
         public void BindProvider(IPrefabProvider provider)
         {
             if (_isStarted || _isDisposed) throw new InvalidOperationException("Bind before Start");
@@ -74,7 +79,13 @@ namespace BowSimulator.Core
 
         private void Update()
         {
+#if UNITY_INCLUDE_TESTS
+            D5BeforeUpdate?.Invoke(this);
+#endif
             if (IsReady) _game.Tick(Time.unscaledDeltaTime);
+#if UNITY_INCLUDE_TESTS
+            D5AfterUpdate?.Invoke(this);
+#endif
         }
 
         private void OnApplicationPause(bool isPaused) => _game.SetPaused(isPaused);

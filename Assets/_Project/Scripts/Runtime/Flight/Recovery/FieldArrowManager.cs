@@ -814,6 +814,38 @@ namespace BowSimulator.Flight.Recovery
             Vector3 currentHandWorldPosition,
             out FieldArrowPullUpdateResult result)
         {
+            return UpdateEmbeddedPullInternal(arrowId, currentHandWorldPosition, shouldCompleteImmediately: true, out result);
+        }
+
+        internal bool UpdateEmbeddedPullDeferred(
+            int arrowId,
+            Vector3 currentHandWorldPosition,
+            out FieldArrowPullUpdateResult result)
+        {
+            return UpdateEmbeddedPullInternal(arrowId, currentHandWorldPosition, shouldCompleteImmediately: false, out result);
+        }
+
+        internal bool CompleteEmbeddedPull(int arrowId, out float alignDurationSeconds)
+        {
+            if (!_recordById.TryGetValue(arrowId, out FieldArrowRecord record) ||
+                record.State != FieldArrowState.EmbeddedGrabbed ||
+                record.VisualRoot == null)
+            {
+                alignDurationSeconds = 0f;
+                return false;
+            }
+
+            CompleteRecoveryToHeld(record);
+            alignDurationSeconds = GetPullCompleteAlignDurationSeconds();
+            return true;
+        }
+
+        private bool UpdateEmbeddedPullInternal(
+            int arrowId,
+            Vector3 currentHandWorldPosition,
+            bool shouldCompleteImmediately,
+            out FieldArrowPullUpdateResult result)
+        {
             if (!_recordById.TryGetValue(arrowId, out FieldArrowRecord record) ||
                 record.State != FieldArrowState.EmbeddedGrabbed ||
                 record.VisualRoot == null)
@@ -866,7 +898,11 @@ namespace BowSimulator.Flight.Recovery
             if (axialPull >= record.RequiredPullDistanceMeters)
             {
                 float requiredPull = record.RequiredPullDistanceMeters;
-                CompleteRecoveryToHeld(record);
+                if (shouldCompleteImmediately)
+                {
+                    CompleteRecoveryToHeld(record);
+                }
+
                 result = new FieldArrowPullUpdateResult(
                     FieldArrowPullStatus.Completed,
                     record.ArrowId,

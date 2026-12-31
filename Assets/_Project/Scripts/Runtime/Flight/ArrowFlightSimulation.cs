@@ -69,6 +69,20 @@ namespace BowSimulator.Flight
         public ArrowImpactInfo LastImpact => _lastImpact;
         public ArrowFlightEndInfo LastEndInfo => _lastEndInfo;
 
+#if UNITY_INCLUDE_TESTS
+        internal delegate void D5FixedStepCallback(
+            int stepIndex,
+            float stepSeconds,
+            Vector3 prevTipPosition,
+            Vector3 currentTipPosition,
+            Vector3 currentVelocity,
+            float simulatedTime,
+            float remainingAccumulator);
+
+        internal D5FixedStepCallback D5OnFixedStep { get; set; }
+        internal float D5Accumulator => _accumulator;
+#endif
+
         /// <summary>
         /// 새 발사로 시뮬레이션을 초기화하고 화살 독립 시계를 0초부터 시작한다.
         /// </summary>
@@ -460,6 +474,16 @@ namespace BowSimulator.Flight
             }
 
             _stepCount++;
+#if UNITY_INCLUDE_TESTS
+            D5OnFixedStep?.Invoke(
+                _stepCount,
+                stepSeconds,
+                _prevTipPosition,
+                _currentTipPosition,
+                _currentVelocity,
+                _simulatedTime,
+                _accumulator);
+#endif
 
             if (IsFlying && _simulatedTime + TimeComparisonEpsilon >= _maxFlightTime)
             {

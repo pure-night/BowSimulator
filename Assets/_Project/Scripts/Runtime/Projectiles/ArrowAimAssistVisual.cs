@@ -130,7 +130,8 @@ namespace BowSimulator.Projectiles
 
             Vector3 tipPosition = weapon.ArrowTipPosition;
             Vector3 direction = weapon.ArrowDirection;
-            if (direction.sqrMagnitude < ArrowBallisticsConstants.MinValidVectorSqrMagnitude)
+            if (!float.IsFinite(direction.sqrMagnitude) ||
+                direction.sqrMagnitude < ArrowBallisticsConstants.MinValidVectorSqrMagnitude)
             {
                 HideAll();
                 return;

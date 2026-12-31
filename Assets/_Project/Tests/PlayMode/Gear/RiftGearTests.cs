@@ -88,8 +88,10 @@ namespace BowSimulator.Tests.PlayMode.Gear
                 }
                 hand = HandFrameInput.CreateConnected(near, Quaternion.identity);
                 var first = Frame();
-                Assert.AreEqual(near, first.LeftHand.VirtualPosition);
-                Assert.AreEqual(near, first.RightHand.VirtualPosition);
+                // 03 §3.5·§4.1 승인 정정: transition 2(정상->완전 상실->복귀 첫 0.0125s)는 0.1s 확인 전이므로 마지막 표시 위치(far)를 유지한다.
+                var expectedFirst = transition == 2 ? far : near;
+                Assert.AreEqual(expectedFirst, first.LeftHand.VirtualPosition);
+                Assert.AreEqual(expectedFirst, first.RightHand.VirtualPosition);
                 for (int i = 0; i < 40; i++) Frame();
                 hand.Position = far;
                 Assert.Less(Frame().RightHand.VirtualPosition.z, -3f);

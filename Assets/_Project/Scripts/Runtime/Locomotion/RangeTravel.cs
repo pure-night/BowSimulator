@@ -91,7 +91,7 @@ namespace BowSimulator.Locomotion
         {
             bool isAiming = _sticks.IsAiming || _sticks.HasReleasedAim || _isDeparting;
             input.LeftHand.IsTeleportAiming = input.RightHand.IsTeleportAiming = isAiming;
-            input.RightHand.IsTeleportStartRequested = _sticks.HasRequestedAim;
+            input.LeftHand.IsTeleportStartRequested = input.RightHand.IsTeleportStartRequested = _sticks.HasRequestedAim;
             OnPrepare?.Invoke(ref input, isPaused);
         }
 

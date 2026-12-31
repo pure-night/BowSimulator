@@ -49,6 +49,11 @@ namespace BowSimulator.Flight
         private bool _isInitialized;
         private IArrowSegmentCaster _caster;
 
+#if UNITY_INCLUDE_TESTS
+        public static ID5FlightObserver D5Observer { get; set; }
+        private ArrowFlightSimulation.D5FixedStepCallback _d5StepCallback;
+#endif
+
         internal Recovery.IArrowFadeTarget FadeTarget { get; private set; }
 
         public void BindReferences(IArrowSegmentCaster caster, Rigidbody body, Collider[] colliders,
@@ -105,12 +110,23 @@ namespace BowSimulator.Flight
 
         private void Update()
         {
+#if UNITY_INCLUDE_TESTS
+            ID5FlightObserver observer = D5Observer;
+            bool isFlyingBeforeStep = _simulation.IsFlying;
+            observer?.OnAutoUpdateEnter(this, Time.deltaTime, isFlyingBeforeStep, _useManualStepping);
+#endif
             if (_useManualStepping || !_simulation.IsFlying)
             {
+#if UNITY_INCLUDE_TESTS
+                observer?.OnAutoUpdateExit(this, Time.deltaTime, isFlyingBeforeStep);
+#endif
                 return;
             }
 
             StepFlight(Time.deltaTime);
+#if UNITY_INCLUDE_TESTS
+            observer?.OnAutoUpdateExit(this, Time.deltaTime, isFlyingBeforeStep);
+#endif
         }
 
         /// <summary>
@@ -179,6 +195,12 @@ namespace BowSimulator.Flight
             EnsureInitialized();
             CacheTipOffset();
 
+#if UNITY_INCLUDE_TESTS
+            ID5FlightObserver observer = D5Observer;
+            _simulation.D5OnFixedStep = observer != null ? _d5StepCallback : null;
+            observer?.OnLaunchEnter(this, in launchParams);
+#endif
+
             if (_dropRigidbody != null)
             {
                 if (!_dropRigidbody.isKinematic)
@@ -196,6 +218,9 @@ namespace BowSimulator.Flight
 
             InitializeOrientationFrame(launchParams.Direction);
             ApplyTipPose(launchParams.TipWorldPosition, launchParams.Direction);
+#if UNITY_INCLUDE_TESTS
+            observer?.OnLaunchComplete(this, in launchParams);
+#endif
         }
 
         /// <summary>
@@ -208,13 +233,33 @@ namespace BowSimulator.Flight
                 return;
             }
 
+#if UNITY_INCLUDE_TESTS
+            ID5FlightObserver observer = D5Observer;
+            _simulation.D5OnFixedStep = observer != null ? _d5StepCallback : null;
+            observer?.OnStepFlightEnter(this, deltaTime);
+#endif
             _simulation.Advance(deltaTime, _handleImpactCallback, _handleFlightEndedCallback);
 
             if (_simulation.IsFlying)
             {
                 _simulation.GetInterpolatedPose(out Vector3 interpolatedTip, out Vector3 interpolatedForward);
                 ApplyTipPose(interpolatedTip, interpolatedForward);
+#if UNITY_INCLUDE_TESTS
+                if (observer != null)
+                {
+                    float alpha = Mathf.Clamp01(_simulation.D5Accumulator / ArrowBallisticsConstants.StepSeconds);
+                    observer.OnInterpolatedPoseApplied(
+                        this,
+                        interpolatedTip,
+                        interpolatedForward,
+                        alpha,
+                        _simulation.SimulatedFlightTime);
+                }
+#endif
             }
+#if UNITY_INCLUDE_TESTS
+            observer?.OnStepFlightExit(this, deltaTime);
+#endif
         }
 
         /// <summary>
@@ -290,6 +335,9 @@ namespace BowSimulator.Flight
         {
             Transform root = VisualRoot;
             root.SetPositionAndRotation(rootWorldPosition, rootWorldRotation);
+#if UNITY_INCLUDE_TESTS
+            D5Observer?.OnExternalRootPoseApplied(this, rootWorldPosition, rootWorldRotation);
+#endif
         }
 
         /// <summary>
@@ -339,9 +387,34 @@ namespace BowSimulator.Flight
 
             _handleImpactCallback = HandleSimulationImpact;
             _handleFlightEndedCallback = HandleSimulationFlightEnded;
+#if UNITY_INCLUDE_TESTS
+            _d5StepCallback = HandleD5FixedStep;
+#endif
 
             CacheTipOffset();
         }
+
+#if UNITY_INCLUDE_TESTS
+        private void HandleD5FixedStep(
+            int stepIndex,
+            float stepSeconds,
+            Vector3 prevTipPosition,
+            Vector3 currentTipPosition,
+            Vector3 currentVelocity,
+            float simulatedTime,
+            float remainingAccumulator)
+        {
+            D5Observer?.OnPhysicsFixedStep(
+                this,
+                stepIndex,
+                stepSeconds,
+                prevTipPosition,
+                currentTipPosition,
+                currentVelocity,
+                simulatedTime,
+                remainingAccumulator);
+        }
+#endif
 
         private void CacheTipOffset()
         {

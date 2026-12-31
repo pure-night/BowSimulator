@@ -63,6 +63,12 @@ namespace BowSimulator.RangeArt
         /// <summary>지금 화면에 보이는 당김 거리(m)입니다.</summary>
         public float DrawMeters => _drawMeters;
 
+#if UNITY_INCLUDE_TESTS
+        public static System.Action<LongbowVisual> D5BeforePlayRelease { get; set; }
+        public static System.Action<LongbowVisual, float> D5OnSetDraw { get; set; }
+        public static System.Action<LongbowVisual, bool> D5OnLateUpdate { get; set; }
+#endif
+
         public void Configure(
             Transform grip, Transform nockPoint, Transform restLeft, Transform restRight,
             Transform lockMarkerAnchor, Transform[] upperBones, Transform[] lowerBones,
@@ -95,6 +101,9 @@ namespace BowSimulator.RangeArt
         /// </summary>
         public void SetDraw(float drawMeters)
         {
+#if UNITY_INCLUDE_TESTS
+            D5OnSetDraw?.Invoke(this, drawMeters);
+#endif
             _returnTime = -1f;
             _vibrationTime = -1f;
             ApplyDraw(drawMeters, 0f);
@@ -103,6 +112,9 @@ namespace BowSimulator.RangeArt
         /// <summary>발사: 시위가 0.08초에 돌아오고 활대가 0.2초 떱니다.</summary>
         public void PlayRelease()
         {
+#if UNITY_INCLUDE_TESTS
+            D5BeforePlayRelease?.Invoke(this);
+#endif
             BeginReturn(_releaseSeconds, true);
         }
 
@@ -146,6 +158,9 @@ namespace BowSimulator.RangeArt
 
         private void LateUpdate()
         {
+#if UNITY_INCLUDE_TESTS
+            D5OnLateUpdate?.Invoke(this, false);
+#endif
             if (_returnTime >= 0f)
             {
                 _returnTime += Time.deltaTime;
@@ -158,11 +173,17 @@ namespace BowSimulator.RangeArt
                     _vibrationTime = _shouldVibrate ? 0f : -1f;
                 }
 
+#if UNITY_INCLUDE_TESTS
+                D5OnLateUpdate?.Invoke(this, true);
+#endif
                 return;
             }
 
             if (_vibrationTime < 0f)
             {
+#if UNITY_INCLUDE_TESTS
+                D5OnLateUpdate?.Invoke(this, true);
+#endif
                 return;
             }
 
@@ -171,12 +192,18 @@ namespace BowSimulator.RangeArt
             {
                 _vibrationTime = -1f;
                 ApplyDraw(0f, 0f);
+#if UNITY_INCLUDE_TESTS
+                D5OnLateUpdate?.Invoke(this, true);
+#endif
                 return;
             }
 
             float fade = 1f - _vibrationTime / _vibrationSeconds;
             float wave = Mathf.Sin(_vibrationTime * _vibrationFrequency * Mathf.PI * 2f);
             ApplyDraw(0f, wave * fade * fade * _vibrationDegrees * Mathf.Deg2Rad);
+#if UNITY_INCLUDE_TESTS
+            D5OnLateUpdate?.Invoke(this, true);
+#endif
         }
 
         private void BeginReturn(float duration, bool shouldVibrate)

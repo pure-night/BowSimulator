@@ -7,6 +7,10 @@ namespace BowSimulator.VR
 {
     public static class RangeInput
     {
+#if UNITY_INCLUDE_TESTS
+        public static ID5InputOverride D5TestInputOverride { get; set; }
+#endif
+
         // Undo wrist roll before pitching around the corrected right axis. Aim poses and simulation
         // samples already use game axes and must not pass through this conversion.
         public static Quaternion GripRotation(Quaternion deviceRotation, float pitchDegrees,
@@ -16,6 +20,10 @@ namespace BowSimulator.VR
 
         public static HandSample ReadHand(bool isLeft, float gripPitchDegrees, float gripRollDegrees = 0f)
         {
+#if UNITY_INCLUDE_TESTS
+            if (D5TestInputOverride != null)
+                return D5TestInputOverride.ReadHand(isLeft, gripPitchDegrees, gripRollDegrees);
+#endif
             var device = InputDevices.GetDeviceAtXRNode(isLeft ? XRNode.LeftHand : XRNode.RightHand);
             if (!device.isValid) return HandSample.Disconnected;
             device.TryGetFeatureValue(CommonUsages.trackingState, out var tracking);
@@ -43,6 +51,10 @@ namespace BowSimulator.VR
 
         public static bool CanOperateHeadset()
         {
+#if UNITY_INCLUDE_TESTS
+            if (D5TestInputOverride != null)
+                return D5TestInputOverride.CanOperateHeadset();
+#endif
             var head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
             if (!head.isValid || !Application.isFocused ||
                 !head.TryGetFeatureValue(CommonUsages.trackingState, out var tracking) ||
@@ -54,6 +66,13 @@ namespace BowSimulator.VR
 
         public static void Vibrate(bool isLeft, float amplitude, float duration)
         {
+#if UNITY_INCLUDE_TESTS
+            if (D5TestInputOverride != null)
+            {
+                D5TestInputOverride.Vibrate(isLeft, amplitude, duration);
+                return;
+            }
+#endif
             var device = InputDevices.GetDeviceAtXRNode(isLeft ? XRNode.LeftHand : XRNode.RightHand);
             if (!device.isValid) return;
             if (!float.IsFinite(amplitude) || !float.IsFinite(duration) || amplitude <= 0f || duration <= 0f)

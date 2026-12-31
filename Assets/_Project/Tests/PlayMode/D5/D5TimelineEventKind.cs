@@ -1,0 +1,29 @@
+namespace BowSimulator.Tests.PlayMode.D5
+{
+    public enum D5TimelineEventKind
+    {
+        GameManagerUpdateEnter,
+        InputReadLeft,
+        InputReadRight,
+        WeaponStepPrepare,
+        WeaponArrowFired,
+        LongbowSetDraw,
+        LongbowBeforePlayRelease,
+        ArrowExternalPoseApplied,
+        ArrowLaunchEnter,
+        ArrowLaunchComplete,
+        GameManagerUpdateExit,
+        ArrowAutoUpdateEnter,
+        ArrowStepFlightEnter,
+        PhysicsStep5ms,
+        ArrowInterpolatedPoseApplied,
+        ArrowStepFlightExit,
+        ArrowAutoUpdateExit,
+        LongbowLateUpdateEnter,
+        LongbowLateUpdateExit,
+        RenderContextBegin,
+        CameraRenderBegin,
+        CameraRenderEnd,
+        RenderContextEnd
+    }
+}

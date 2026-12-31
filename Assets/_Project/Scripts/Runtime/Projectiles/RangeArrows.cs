@@ -48,6 +48,7 @@ namespace BowSimulator.Projectiles
         private readonly int[] _heldArrowId = new int[2];
         private readonly int[] _pullingArrowId = new int[2];
         private readonly bool[] _lastInputInQuiverEntrance = new bool[2];
+        private readonly bool[] _isHandLockedPrevFrame = new bool[2];
         private readonly Vector3[] _lastInputHandPosition = new Vector3[2];
 
         private int _nockedArrowId;
@@ -212,17 +213,13 @@ namespace BowSimulator.Projectiles
             {
                 bool shouldCancelByState =
                     cancelPull ||
-                    input.IsTeleportStartRequested ||
                     !input.IsConnected ||
                     !input.HasValidRotation ||
                     !input.HasValidButtons;
 
                 if (shouldCancelByState)
                 {
-                    FieldArrowPullCancelReason reason = input.IsTeleportStartRequested
-                        ? FieldArrowPullCancelReason.TeleportStarted
-                        : FieldArrowPullCancelReason.SafetyLockStarted;
-                    _fieldManager.CancelEmbeddedPull(pullingId, reason, out _);
+                    _fieldManager.CancelEmbeddedPull(pullingId, FieldArrowPullCancelReason.SafetyLockStarted, out _);
                     _pullingArrowId[idx] = 0;
 
                     // 외부 cancelPull 요청 시에도 WeaponExecutionSession이 H23 새 누름 대기로 확실히 전환되도록 초과값 기록
@@ -235,7 +232,7 @@ namespace BowSimulator.Projectiles
                     return;
                 }
 
-                if (_fieldManager.UpdateEmbeddedPull(pullingId, input.Position, out FieldArrowPullUpdateResult pullResult))
+                if (_fieldManager.UpdateEmbeddedPullDeferred(pullingId, input.Position, out FieldArrowPullUpdateResult pullResult))
                 {
                     switch (pullResult.Status)
                     {
@@ -246,15 +243,6 @@ namespace BowSimulator.Projectiles
                         case FieldArrowPullStatus.Completed:
                             input.IsEmbeddedArrowPullCompleted = true;
                             input.EmbeddedArrowLateralDeviationMeters = 0f;
-                            _pullingArrowId[idx] = 0;
-                            _heldArrowId[idx] = pullResult.ArrowId;
-                            if (_activeById.TryGetValue(pullResult.ArrowId, out RangeArrowInstance recovered))
-                            {
-                                recovered.Ticket.End();
-                                recovered.Visual?.ResetVisual();
-                                recovered.StartPoseBlendFromCurrent(pullResult.AlignDurationSeconds);
-                            }
-
                             break;
 
                         case FieldArrowPullStatus.CancelledRequiresFreshPress:
@@ -325,9 +313,9 @@ namespace BowSimulator.Projectiles
                 HandleShotFired(in frame);
             }
 
-            // 2) 뽑기 상태 종료·취소 동기화 (H13 놓기 / H23 안전잠금·텔레포트)
-            SyncPullCancellation(HandSide.Left, in frame.LeftHand);
-            SyncPullCancellation(HandSide.Right, in frame.RightHand);
+            // 2) 뽑기 상태 완료·종료·취소 동기화 (H12 완료 / H13 놓기 / H23 안전잠금·텔레포트)
+            SyncPullResolution(HandSide.Left, in frame.LeftHand, in frame);
+            SyncPullResolution(HandSide.Right, in frame.RightHand, in frame);
 
             // 3) 시위 걸림 해제 (H18 되찾기 또는 조준 취소·막힘·활 놓기 낙하)
             SyncNockedReleaseOrRetrieve(in frame);
@@ -337,8 +325,8 @@ namespace BowSimulator.Projectiles
             SyncHeldArrowRelease(HandSide.Right, in frame.RightHand, in frame.Events);
 
             // 5) 새 쥐기 적용 (화살통 꺼내기, 떨어진 화살 즉시 회수, 박힌 화살 뽑기 시작)
-            ProcessGrabEvent(HandSide.Left, frame.Events.LeftGrabbedKind, frame.Events.LeftGrabbedTargetId, in frame.LeftHand, frame.Events.IsLeftRemoteGrab);
-            ProcessGrabEvent(HandSide.Right, frame.Events.RightGrabbedKind, frame.Events.RightGrabbedTargetId, in frame.RightHand, frame.Events.IsRightRemoteGrab);
+            ProcessGrabEvent(HandSide.Left, frame.Events.LeftGrabbedKind, frame.Events.LeftGrabbedTargetId, in frame.LeftHand, frame.Events.IsLeftRemoteGrab, in frame);
+            ProcessGrabEvent(HandSide.Right, frame.Events.RightGrabbedKind, frame.Events.RightGrabbedTargetId, in frame.RightHand, frame.Events.IsRightRemoteGrab, in frame);
 
             // 6) 화살 걸기(H11) 또는 걸쇠 무기 장전(F2) 동기화
             SyncNockArrow(in frame);
@@ -357,6 +345,9 @@ namespace BowSimulator.Projectiles
                 _flightConfig,
                 assistArrowMassKg,
                 ignoredColliders: null, showGuide: _settings?.ShowShortGuide ?? true);
+
+            _isHandLockedPrevFrame[0] = frame.LeftHand.IsLocked;
+            _isHandLockedPrevFrame[1] = frame.RightHand.IsLocked;
         }
 
         /// <summary>
@@ -542,6 +533,7 @@ namespace BowSimulator.Projectiles
             _nockedArrowId = 0;
             Array.Clear(_heldArrowId, 0, _heldArrowId.Length);
             Array.Clear(_pullingArrowId, 0, _pullingArrowId.Length);
+            Array.Clear(_isHandLockedPrevFrame, 0, _isHandLockedPrevFrame.Length);
             if (_hostObject) _hostObject.SetActive(false);
             _pool?.Dispose();
             _activeById.Clear();
@@ -659,7 +651,7 @@ namespace BowSimulator.Projectiles
             return launchedId;
         }
 
-        private void SyncPullCancellation(HandSide side, in HandVisualState hand)
+        private void SyncPullResolution(HandSide side, in HandVisualState hand, in WeaponFrameOutput frame)
         {
             int idx = (int)side;
             int pullingId = _pullingArrowId[idx];
@@ -670,6 +662,33 @@ namespace BowSimulator.Projectiles
 
             if (hand.State == HandState.HoldingEmbeddedArrow)
             {
+                return;
+            }
+
+            bool hasCompletedIntoArrowOrNock =
+                hand.State == HandState.HoldingArrow
+                || ((hand.State == HandState.ArrowNocked || hand.State == HandState.Drawing)
+                    && frame.Weapon.HasArrowNocked
+                    && frame.Weapon.StringHand == side)
+                || (hand.State == HandState.Empty
+                    && frame.Events.HasArrowNocked
+                    && frame.Weapon.HasArrowNocked
+                    && side != frame.Weapon.BowHand);
+
+            if (hasCompletedIntoArrowOrNock)
+            {
+                _pullingArrowId[idx] = 0;
+                if (_fieldManager.CompleteEmbeddedPull(pullingId, out float alignDuration))
+                {
+                    _heldArrowId[idx] = pullingId;
+                    if (_activeById.TryGetValue(pullingId, out RangeArrowInstance recovered))
+                    {
+                        recovered.Ticket.End();
+                        recovered.Visual?.ResetVisual();
+                        recovered.StartPoseBlendFromCurrent(alignDuration);
+                    }
+                }
+
                 return;
             }
 
@@ -764,7 +783,7 @@ namespace BowSimulator.Projectiles
                 return;
             }
 
-            if (inst != null)
+            if (inst != null && !_isHandLockedPrevFrame[idx])
             {
                 inst.FlightController.ApplyExternalRootPose(hand.VirtualPosition, hand.VirtualRotation);
             }
@@ -776,7 +795,9 @@ namespace BowSimulator.Projectiles
             HandSide side,
             GrabCandidateKind kind,
             int targetId,
-            in HandVisualState hand, bool isRemote)
+            in HandVisualState hand,
+            bool isRemote,
+            in WeaponFrameOutput frame)
         {
             int idx = (int)side;
 
@@ -799,7 +820,15 @@ namespace BowSimulator.Projectiles
 
                 case GrabCandidateKind.DroppedArrow:
                 {
-                    if (hand.State != HandState.HoldingArrow)
+                    bool isHeldOrSameFrameNocked = hand.State == HandState.HoldingArrow
+                        || ((hand.State == HandState.ArrowNocked || hand.State == HandState.Drawing)
+                            && frame.Weapon.HasArrowNocked
+                            && frame.Weapon.StringHand == side)
+                        || (hand.State == HandState.Empty
+                            && frame.Events.HasArrowNocked
+                            && frame.Weapon.HasArrowNocked
+                            && side != frame.Weapon.BowHand);
+                    if (!isHeldOrSameFrameNocked)
                     {
                         return;
                     }
@@ -901,6 +930,11 @@ namespace BowSimulator.Projectiles
             int idx = (int)side;
             int heldId = _heldArrowId[idx];
             if (heldId <= 0 || !_activeById.TryGetValue(heldId, out RangeArrowInstance inst))
+            {
+                return;
+            }
+
+            if (hand.TrackingState == TrackingState.FullLoss)
             {
                 return;
             }

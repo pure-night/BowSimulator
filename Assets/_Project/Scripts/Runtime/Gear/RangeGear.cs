@@ -747,6 +747,11 @@ namespace BowSimulator.Gear
                 {
                     HandSide heldHand = _bowHeldHand ?? frame.Weapon.BowHand;
                     HandVisualState handVisual = heldHand == HandSide.Left ? frame.LeftHand : frame.RightHand;
+                    if (handVisual.TrackingState == TrackingState.FullLoss && !frame.Weapon.IsSafetyLocked)
+                    {
+                        UpdateLongbowDrawAndEffects(in frame);
+                        break;
+                    }
 
                     Vector3 targetGripPos = frame.Weapon.HasBowInHand ? frame.Weapon.GripPosition : handVisual.VirtualPosition;
                     Quaternion targetRot = frame.Weapon.HasBowInHand ? frame.Weapon.BowRotation : handVisual.VirtualRotation;
@@ -856,6 +861,11 @@ namespace BowSimulator.Gear
                 {
                     HandSide heldHand = _quiverHeldHand ?? HandSide.Left;
                     HandVisualState handVisual = heldHand == HandSide.Left ? frame.LeftHand : frame.RightHand;
+                    if (handVisual.TrackingState == TrackingState.FullLoss)
+                    {
+                        break;
+                    }
+
                     ApplyQuiverPoseWithBlend(handVisual.VirtualPosition, handVisual.VirtualRotation, dt);
                     break;
                 }

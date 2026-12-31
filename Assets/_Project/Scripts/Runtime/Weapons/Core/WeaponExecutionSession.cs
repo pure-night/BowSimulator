@@ -22,6 +22,9 @@ namespace BowSimulator.Weapons
         private readonly float[] _remoteTravel = new float[2];
         private readonly bool[] _hasTrackedOrigin = new bool[2];
         private readonly bool[] _hasPrevVirtualHand = new bool[2];
+        private readonly Vector3[] _lastDisplayedHandPositions = new Vector3[2];
+        private readonly Quaternion[] _lastDisplayedHandRotations = { Quaternion.identity, Quaternion.identity };
+        private readonly bool[] _hasLastDisplayedPose = new bool[2];
         private readonly bool[] _wasHandLocked = new bool[2];
         private readonly TrackingState[] _prevTrackingStates = new TrackingState[2];
 
@@ -131,6 +134,9 @@ namespace BowSimulator.Weapons
                 _handStates[i] = HandState.Empty;
                 _remoteTravel[i] = 0f;
                 _hasTrackedOrigin[i] = _hasPrevVirtualHand[i] = false;
+                _hasLastDisplayedPose[i] = false;
+                _lastDisplayedHandPositions[i] = Vector3.zero;
+                _lastDisplayedHandRotations[i] = Quaternion.identity;
                 _wasHandLocked[i] = false;
                 _prevTrackingStates[i] = TrackingState.Normal;
             }
@@ -158,9 +164,17 @@ namespace BowSimulator.Weapons
                 for (int i = 0; i < 2; i++)
                 {
                     _trackingMonitors[i].MoveWithRig(in delta);
-                    if (!_hasPrevVirtualHand[i]) continue;
-                    _prevVirtualHandPositions[i] = delta.Point(_prevVirtualHandPositions[i]);
-                    _prevVirtualHandRotations[i] = delta.Rotation * _prevVirtualHandRotations[i];
+                    if (_hasPrevVirtualHand[i])
+                    {
+                        _prevVirtualHandPositions[i] = delta.Point(_prevVirtualHandPositions[i]);
+                        _prevVirtualHandRotations[i] = delta.Rotation * _prevVirtualHandRotations[i];
+                    }
+
+                    if (_hasLastDisplayedPose[i])
+                    {
+                        _lastDisplayedHandPositions[i] = delta.Point(_lastDisplayedHandPositions[i]);
+                        _lastDisplayedHandRotations[i] = delta.Rotation * _lastDisplayedHandRotations[i];
+                    }
                 }
                 if (_hasVisibleBowPose)
                 {
@@ -253,11 +267,20 @@ namespace BowSimulator.Weapons
                 _config.GripPressThreshold,
                 _config.GripReleaseThreshold);
 
+            bool hasBowResumedFromFullLoss = hasBowInHand
+                && _prevTrackingStates[(int)bowHand] == TrackingState.FullLoss
+                && _trackingMonitors[(int)bowHand].State == TrackingState.Normal;
+            if (hasBowResumedFromFullLoss && !_safetyLockController.IsWeaponLocked && !_loadingProcedure.HasLoadedProjectile)
+            {
+                // Unloaded bow resuming from FullLoss starts immediately at its rebased pose without sweeping from pre-loss pose.
+                _alignmentSolver.Reset();
+            }
+
             bool bowTrackingRecovered = hasBowInHand
-                && _prevTrackingStates[(int)bowHand] != TrackingState.Normal
+                && _prevTrackingStates[(int)bowHand] == TrackingState.BriefOcclusion
                 && _trackingMonitors[(int)bowHand].State == TrackingState.Normal;
             bool stringTrackingRecovered = hasStringHand
-                && _prevTrackingStates[(int)stringHand] != TrackingState.Normal
+                && _prevTrackingStates[(int)stringHand] == TrackingState.BriefOcclusion
                 && _trackingMonitors[(int)stringHand].State == TrackingState.Normal;
             if ((bowTrackingRecovered || stringTrackingRecovered) && _hasVisibleBowPose && !_safetyLockController.IsWeaponLocked)
             {
@@ -391,6 +414,23 @@ namespace BowSimulator.Weapons
                     false);
                 unobstructedSnapshot = finalSnapshot;
             }
+            else if (hasBowInHand && _safetyLockController.IsHandFrozenByNonMenuCause(bowHand) && _hasVisibleBowPose)
+            {
+                bool shouldUseRestAxis = _loadingProcedure.UsesTwoHandAlignmentWhenLoaded
+                    && _loadingProcedure.CurrentNockSide != NockSide.None;
+                finalSnapshot = BowAlignmentSolver.BuildSnapshot(
+                    _lastVisibleGripPos,
+                    _lastVisibleBowRot,
+                    _lastVisibleDrawDist,
+                    _lastVisibleDrawDist,
+                    maxDrawMeters,
+                    _loadingProcedure.CurrentNockSide,
+                    shouldUseRestAxis,
+                    _profile,
+                    false,
+                    false);
+                unobstructedSnapshot = finalSnapshot;
+            }
             else if (hasBowInHand)
             {
                 EvaluateBowAlignmentAndWallBlock(
@@ -420,6 +460,9 @@ namespace BowSimulator.Weapons
                 _hasVisibleBowPose = true;
             }
 
+            bool isLeftPullingEmbedded = _handStates[0] == HandState.HoldingEmbeddedArrow;
+            bool isRightPullingEmbedded = _handStates[1] == HandState.HoldingEmbeddedArrow;
+
             // Stage 5: Release input & firing (§1.4 #5, §2.3, §3.7)
             HandleReleaseAndFiring(
                 in input,
@@ -435,13 +478,26 @@ namespace BowSimulator.Weapons
                 ref events,
                 ref finalSnapshot);
 
-            // Stage 7: Teleport eligibility (§1.4 #7, §6.2)
+            // Stage 7: Teleport eligibility (§1.4 #7, §6.2, R0-D3)
             hasStringHand = TryGetStringHand(out stringHand);
-            if (input.LeftHand.IsTeleportStartRequested || input.RightHand.IsTeleportStartRequested)
+            bool isTeleportStartRequested = input.LeftHand.IsTeleportStartRequested || input.RightHand.IsTeleportStartRequested;
+            if (isTeleportStartRequested)
             {
                 if (hasStringHand || _loadingProcedure.HasLoadedProjectile)
                 {
                     events.HasTeleportRejected = true;
+                }
+                else if (!_safetyLockController.HasAnyGlobalOrHandLock && !_safetyLockController.IsWeaponLocked)
+                {
+                    for (int i = 0; i < 2; i++)
+                    {
+                        bool isPullingEmbedded = i == 0 ? isLeftPullingEmbedded : isRightPullingEmbedded;
+                        if (_handStates[i] == HandState.HoldingEmbeddedArrow
+                            || (isPullingEmbedded && _handStates[i] == HandState.HoldingArrow))
+                        {
+                            ForceHandEmptyOrWaitingForNewPress((HandSide)i);
+                        }
+                    }
                 }
             }
 
@@ -985,15 +1041,8 @@ namespace BowSimulator.Weapons
                         && candidate.Kind == GrabCandidateKind.OppositeBowGrip)
                     {
                         TransferBowToHand(bowHand, otherHand, candidate.TargetId, ref events);
-                        if (bowHand == HandSide.Left)
-                        {
-                            leftRelease = false;
-                        }
-                        else
-                        {
-                            rightRelease = false;
-                        }
-
+                        leftRelease = false;
+                        rightRelease = false;
                         hasBowInHand = TryGetBowHand(out bowHand);
                     }
                 }
@@ -1203,8 +1252,7 @@ namespace BowSimulator.Weapons
 
                 if (state == HandState.HoldingEmbeddedArrow)
                 {
-                    if (handInput.EmbeddedArrowLateralDeviationMeters > _config.EmbeddedArrowMaxLateralDeviationMeters
-                        || handInput.IsTeleportStartRequested)
+                    if (handInput.EmbeddedArrowLateralDeviationMeters > _config.EmbeddedArrowMaxLateralDeviationMeters)
                     {
                         ForceHandEmptyOrWaitingForNewPress(side);
                     }
@@ -1401,8 +1449,9 @@ namespace BowSimulator.Weapons
             // 2. Grab requests (H1, H2, H5 + simultaneous tie-breaker)
             bool hasBowNow = TryGetBowHand(out HandSide currentBowHand);
             bool hasStringNow = TryGetStringHand(out _);
-            bool anyActiveTeleportAiming = (input.LeftHand.IsTeleportAiming && !input.LeftHand.IsTeleportStartRequested)
-                || (input.RightHand.IsTeleportAiming && !input.RightHand.IsTeleportStartRequested);
+            bool isTeleportStartRequested = input.LeftHand.IsTeleportStartRequested || input.RightHand.IsTeleportStartRequested;
+            bool isAnyTeleportAiming = !isTeleportStartRequested
+                && (input.LeftHand.IsTeleportAiming || input.RightHand.IsTeleportAiming);
 
             bool leftWantsGrab = !_safetyLockController.IsHandLocked(HandSide.Left)
                 && !_safetyLockController.IsWeaponLocked
@@ -1422,7 +1471,7 @@ namespace BowSimulator.Weapons
                     _trackingMonitors[0].ResolvedPosition,
                     input.LeftHand.GrabCandidates,
                     allowBowHandoff: hasBowNow && currentBowHand == HandSide.Right && !_loadingProcedure.HasLoadedProjectile,
-                    allowStringGrab: hasBowNow && currentBowHand == HandSide.Right && !anyActiveTeleportAiming,
+                    allowStringGrab: hasBowNow && currentBowHand == HandSide.Right && !isAnyTeleportAiming,
                     allowWornQuiverRemove: !hasStringNow && !_loadingProcedure.HasLoadedProjectile,
                     _config,
                     out leftCand,
@@ -1438,7 +1487,7 @@ namespace BowSimulator.Weapons
                     _trackingMonitors[1].ResolvedPosition,
                     input.RightHand.GrabCandidates,
                     allowBowHandoff: hasBowNow && currentBowHand == HandSide.Left && !_loadingProcedure.HasLoadedProjectile,
-                    allowStringGrab: hasBowNow && currentBowHand == HandSide.Left && !anyActiveTeleportAiming,
+                    allowStringGrab: hasBowNow && currentBowHand == HandSide.Left && !isAnyTeleportAiming,
                     allowWornQuiverRemove: !hasStringNow && !_loadingProcedure.HasLoadedProjectile,
                     _config,
                     out rightCand,
@@ -1499,9 +1548,10 @@ namespace BowSimulator.Weapons
             if (!_safetyLockController.IsWeaponLocked
                 && !_loadingProcedure.HasLoadedProjectile
                 && _renockCooldownRemaining <= 1e-6f
-                && !anyActiveTeleportAiming
+                && !isAnyTeleportAiming
                 && _remoteTravel[0] <= 0f && _remoteTravel[1] <= 0f
-                && TryGetBowHand(out HandSide activeBowHand))
+                && TryGetBowHand(out HandSide activeBowHand)
+                && !_safetyLockController.IsHandLocked(activeBowHand))
             {
                 HandSide oppositeHand = activeBowHand == HandSide.Left ? HandSide.Right : HandSide.Left;
                 bool oppositeHoldingArrow = _handStates[(int)oppositeHand] == HandState.HoldingArrow
@@ -1676,6 +1726,7 @@ namespace BowSimulator.Weapons
             Quaternion virtualRot = actualRot;
 
             bool isActiveFrozenByWeaponLock = _safetyLockController.IsWeaponLocked && IsHandActiveForWeapon(side);
+            bool isFrozenByNonMenuCause = _safetyLockController.IsHandFrozenByNonMenuCause(side);
             if (isActiveFrozenByWeaponLock)
             {
                 if (hasBowInHand && side == bowHand)
@@ -1689,10 +1740,10 @@ namespace BowSimulator.Weapons
                     virtualRot = ComputeStringHandRotation(in finalSnapshot);
                 }
             }
-            else if (_safetyLockController.IsHandFrozenByNonMenuCause(side) && _hasPrevVirtualHand[idx])
+            else if (isFrozenByNonMenuCause && _hasLastDisplayedPose[idx])
             {
-                virtualPos = _prevVirtualHandPositions[idx];
-                virtualRot = _prevVirtualHandRotations[idx];
+                virtualPos = _lastDisplayedHandPositions[idx];
+                virtualRot = _lastDisplayedHandRotations[idx];
             }
             else if (hasBowInHand && side == bowHand)
             {
@@ -1715,11 +1766,18 @@ namespace BowSimulator.Weapons
                 virtualRot = actualRot;
             }
 
-            if (_hasTrackedOrigin[idx])
+            if (!isActiveFrozenByWeaponLock && !isFrozenByNonMenuCause)
             {
-                _prevVirtualHandPositions[idx] = virtualPos;
-                _prevVirtualHandRotations[idx] = virtualRot;
-                _hasPrevVirtualHand[idx] = true;
+                if (_hasTrackedOrigin[idx])
+                {
+                    _prevVirtualHandPositions[idx] = virtualPos;
+                    _prevVirtualHandRotations[idx] = virtualRot;
+                    _hasPrevVirtualHand[idx] = true;
+                }
+
+                _lastDisplayedHandPositions[idx] = virtualPos;
+                _lastDisplayedHandRotations[idx] = virtualRot;
+                _hasLastDisplayedPose[idx] = true;
             }
 
             // §2.5: Hand offset is position-only (never wrist angle difference!)
