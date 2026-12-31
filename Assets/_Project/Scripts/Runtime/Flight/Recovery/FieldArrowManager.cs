@@ -36,6 +36,22 @@ namespace BowSimulator.Flight.Recovery
         private float _autoClockStartTime;
         private bool _isAutoClockInitialized;
         private bool _isShutdownBlocked;
+        private Action<ArrowFlightController, ArrowFlightEndInfo> _managedFlightEndedHandler;
+
+        private Delegate _cachedStateChangedKey;
+        private Delegate[] _cachedStateChangedList;
+        private Delegate _cachedGrabStartedKey;
+        private Delegate[] _cachedGrabStartedList;
+        private Delegate _cachedRecoveredKey;
+        private Delegate[] _cachedRecoveredList;
+        private Delegate _cachedPullCancelledKey;
+        private Delegate[] _cachedPullCancelledList;
+        private Delegate _cachedFadeStartedKey;
+        private Delegate[] _cachedFadeStartedList;
+        private Delegate _cachedFadeUpdatedKey;
+        private Delegate[] _cachedFadeUpdatedList;
+        private Delegate _cachedRemovedKey;
+        private Delegate[] _cachedRemovedList;
 
         /// <summary>추적 중인 화살의 상태가 변경될 때 발생한다.</summary>
         public event Action<int, FieldArrowState> OnArrowStateChanged;
@@ -165,7 +181,19 @@ namespace BowSimulator.Flight.Recovery
 
         private void Awake()
         {
+            _managedFlightEndedHandler = HandleManagedFlightEnded;
             EnsureAutoClockInitialized();
+        }
+
+        internal void PrimeEventCaches()
+        {
+            EventDispatchCache.Resolve(OnArrowStateChanged, ref _cachedStateChangedKey, ref _cachedStateChangedList);
+            EventDispatchCache.Resolve(OnEmbeddedGrabStarted, ref _cachedGrabStartedKey, ref _cachedGrabStartedList);
+            EventDispatchCache.Resolve(OnArrowRecovered, ref _cachedRecoveredKey, ref _cachedRecoveredList);
+            EventDispatchCache.Resolve(OnEmbeddedPullCancelled, ref _cachedPullCancelledKey, ref _cachedPullCancelledList);
+            EventDispatchCache.Resolve(OnArrowFadeStarted, ref _cachedFadeStartedKey, ref _cachedFadeStartedList);
+            EventDispatchCache.Resolve(OnArrowFadeUpdated, ref _cachedFadeUpdatedKey, ref _cachedFadeUpdatedList);
+            EventDispatchCache.Resolve(OnArrowRemoved, ref _cachedRemovedKey, ref _cachedRemovedList);
         }
 
         private void Update()
@@ -191,6 +219,13 @@ namespace BowSimulator.Flight.Recovery
             OnArrowFadeStarted = null;
             OnArrowFadeUpdated = null;
             OnArrowRemoved = null;
+            EventDispatchCache.Clear(ref _cachedStateChangedKey, ref _cachedStateChangedList);
+            EventDispatchCache.Clear(ref _cachedGrabStartedKey, ref _cachedGrabStartedList);
+            EventDispatchCache.Clear(ref _cachedRecoveredKey, ref _cachedRecoveredList);
+            EventDispatchCache.Clear(ref _cachedPullCancelledKey, ref _cachedPullCancelledList);
+            EventDispatchCache.Clear(ref _cachedFadeStartedKey, ref _cachedFadeStartedList);
+            EventDispatchCache.Clear(ref _cachedFadeUpdatedKey, ref _cachedFadeUpdatedList);
+            EventDispatchCache.Clear(ref _cachedRemovedKey, ref _cachedRemovedList);
             for (int i = 0; i < _records.Count; i++)
             {
                 UnsubscribeFlightEnded(_records[i]);
@@ -264,7 +299,7 @@ namespace BowSimulator.Flight.Recovery
                         alpha,
                         record.FadeElapsedSeconds,
                         fadeDuration);
-                    OnArrowFadeUpdated?.Invoke(update);
+                    DispatchFadeUpdated(in update);
 
                     if (_isShutdownBlocked)
                     {
@@ -864,7 +899,7 @@ namespace BowSimulator.Flight.Recovery
                 GetPullCompleteAlignDurationSeconds(),
                 record.VisualRoot,
                 record.FlightController);
-            OnEmbeddedGrabStarted?.Invoke(result);
+            DispatchEmbeddedGrabStarted(in result);
             return true;
         }
 
@@ -1049,7 +1084,7 @@ namespace BowSimulator.Flight.Recovery
                 reason: reason,
                 requiresFreshPress: isFreshPressRequired,
                 wasEvictedImmediately: isEvictedImmediately);
-            OnEmbeddedPullCancelled?.Invoke(result);
+            DispatchEmbeddedPullCancelled(in result);
             return true;
         }
 
@@ -1269,20 +1304,40 @@ namespace BowSimulator.Flight.Recovery
                 return;
             }
 
-            record.FlightEndedHandler = endInfo => HandleTrackedFlightEnded(record, endInfo);
-            record.FlightController.OnFlightEnded += record.FlightEndedHandler;
+            if (_managedFlightEndedHandler == null)
+            {
+                _managedFlightEndedHandler = HandleManagedFlightEnded;
+            }
+
+            record.FlightController.ManagedFlightEndedHandler = _managedFlightEndedHandler;
             record.IsSubscribedToFlightEnded = true;
         }
 
         private void UnsubscribeFlightEnded(FieldArrowRecord record)
         {
-            if (record.FlightController != null && record.IsSubscribedToFlightEnded && record.FlightEndedHandler != null)
+            if (record.FlightController != null && record.IsSubscribedToFlightEnded)
             {
-                record.FlightController.OnFlightEnded -= record.FlightEndedHandler;
+                if (ReferenceEquals(record.FlightController.ManagedFlightEndedHandler, _managedFlightEndedHandler))
+                {
+                    record.FlightController.ManagedFlightEndedHandler = null;
+                }
             }
 
             record.IsSubscribedToFlightEnded = false;
             record.FlightEndedHandler = null;
+        }
+
+        private void HandleManagedFlightEnded(ArrowFlightController controller, ArrowFlightEndInfo endInfo)
+        {
+            if (_isShutdownBlocked || controller == null)
+            {
+                return;
+            }
+
+            if (_recordByController.TryGetValue(controller, out FieldArrowRecord record))
+            {
+                HandleTrackedFlightEnded(record, endInfo);
+            }
         }
 
         private void HandleTrackedFlightEnded(FieldArrowRecord record, ArrowFlightEndInfo endInfo)
@@ -1373,7 +1428,7 @@ namespace BowSimulator.Flight.Recovery
                 return;
             }
 
-            OnArrowRecovered?.Invoke(record.ArrowId, record.VisualRoot, record.FlightController);
+            DispatchArrowRecovered(record.ArrowId, record.VisualRoot, record.FlightController);
         }
 
         private void EnforceFieldLimit()
@@ -1494,14 +1549,14 @@ namespace BowSimulator.Flight.Recovery
                 1f,
                 0f,
                 GetFadeOutDurationSeconds());
-            OnArrowFadeStarted?.Invoke(fadeInfo);
+            DispatchFadeStarted(in fadeInfo);
 
             if (_isShutdownBlocked)
             {
                 return;
             }
 
-            OnArrowFadeUpdated?.Invoke(fadeInfo);
+            DispatchFadeUpdated(in fadeInfo);
         }
 
         private void RemoveRecordInternal(FieldArrowRecord record, FieldArrowRemovalReason reason)
@@ -1545,7 +1600,7 @@ namespace BowSimulator.Flight.Recovery
                 record.VisualRoot,
                 record.FlightController,
                 isCounted);
-            OnArrowRemoved?.Invoke(removalInfo);
+            DispatchArrowRemoved(in removalInfo);
 
             if (_isShutdownBlocked)
             {
@@ -1598,7 +1653,185 @@ namespace BowSimulator.Flight.Recovery
                 return;
             }
 
-            OnArrowStateChanged?.Invoke(record.ArrowId, record.State);
+            Delegate[] list = EventDispatchCache.Resolve(OnArrowStateChanged, ref _cachedStateChangedKey, ref _cachedStateChangedList);
+            if (list == null)
+            {
+                return;
+            }
+
+            Delegate snapshotAtStart = _cachedStateChangedKey;
+            for (int i = 0; i < list.Length; i++)
+            {
+                if (_isShutdownBlocked)
+                {
+                    return;
+                }
+
+                Action<int, FieldArrowState> current = OnArrowStateChanged;
+                if (current == null)
+                {
+                    return;
+                }
+
+                Delegate target = list[i];
+                if (!ReferenceEquals(current, snapshotAtStart) &&
+                    !EventDispatchCache.Contains(current, target, ref _cachedStateChangedKey, ref _cachedStateChangedList))
+                {
+                    continue;
+                }
+
+                ((Action<int, FieldArrowState>)target).Invoke(record.ArrowId, record.State);
+            }
+        }
+
+        private void DispatchEmbeddedGrabStarted(in FieldArrowGrabResult grabResult)
+        {
+            Delegate[] list = EventDispatchCache.Resolve(OnEmbeddedGrabStarted, ref _cachedGrabStartedKey, ref _cachedGrabStartedList);
+            if (list == null)
+            {
+                return;
+            }
+
+            Delegate snapshotAtStart = _cachedGrabStartedKey;
+            for (int i = 0; i < list.Length; i++)
+            {
+                if (_isShutdownBlocked) return;
+                Action<FieldArrowGrabResult> current = OnEmbeddedGrabStarted;
+                if (current == null) return;
+                Delegate target = list[i];
+                if (!ReferenceEquals(current, snapshotAtStart) &&
+                    !EventDispatchCache.Contains(current, target, ref _cachedGrabStartedKey, ref _cachedGrabStartedList))
+                {
+                    continue;
+                }
+
+                ((Action<FieldArrowGrabResult>)target).Invoke(grabResult);
+            }
+        }
+
+        private void DispatchArrowRecovered(int arrowId, Transform visualRoot, ArrowFlightController controller)
+        {
+            Delegate[] list = EventDispatchCache.Resolve(OnArrowRecovered, ref _cachedRecoveredKey, ref _cachedRecoveredList);
+            if (list == null)
+            {
+                return;
+            }
+
+            Delegate snapshotAtStart = _cachedRecoveredKey;
+            for (int i = 0; i < list.Length; i++)
+            {
+                if (_isShutdownBlocked) return;
+                Action<int, Transform, ArrowFlightController> current = OnArrowRecovered;
+                if (current == null) return;
+                Delegate target = list[i];
+                if (!ReferenceEquals(current, snapshotAtStart) &&
+                    !EventDispatchCache.Contains(current, target, ref _cachedRecoveredKey, ref _cachedRecoveredList))
+                {
+                    continue;
+                }
+
+                ((Action<int, Transform, ArrowFlightController>)target).Invoke(arrowId, visualRoot, controller);
+            }
+        }
+
+        private void DispatchEmbeddedPullCancelled(in FieldArrowPullCancelResult cancelResult)
+        {
+            Delegate[] list = EventDispatchCache.Resolve(OnEmbeddedPullCancelled, ref _cachedPullCancelledKey, ref _cachedPullCancelledList);
+            if (list == null)
+            {
+                return;
+            }
+
+            Delegate snapshotAtStart = _cachedPullCancelledKey;
+            for (int i = 0; i < list.Length; i++)
+            {
+                if (_isShutdownBlocked) return;
+                Action<FieldArrowPullCancelResult> current = OnEmbeddedPullCancelled;
+                if (current == null) return;
+                Delegate target = list[i];
+                if (!ReferenceEquals(current, snapshotAtStart) &&
+                    !EventDispatchCache.Contains(current, target, ref _cachedPullCancelledKey, ref _cachedPullCancelledList))
+                {
+                    continue;
+                }
+
+                ((Action<FieldArrowPullCancelResult>)target).Invoke(cancelResult);
+            }
+        }
+
+        private void DispatchFadeStarted(in FieldArrowFadeUpdate fadeInfo)
+        {
+            Delegate[] list = EventDispatchCache.Resolve(OnArrowFadeStarted, ref _cachedFadeStartedKey, ref _cachedFadeStartedList);
+            if (list == null)
+            {
+                return;
+            }
+
+            Delegate snapshotAtStart = _cachedFadeStartedKey;
+            for (int i = 0; i < list.Length; i++)
+            {
+                if (_isShutdownBlocked) return;
+                Action<FieldArrowFadeUpdate> current = OnArrowFadeStarted;
+                if (current == null) return;
+                Delegate target = list[i];
+                if (!ReferenceEquals(current, snapshotAtStart) &&
+                    !EventDispatchCache.Contains(current, target, ref _cachedFadeStartedKey, ref _cachedFadeStartedList))
+                {
+                    continue;
+                }
+
+                ((Action<FieldArrowFadeUpdate>)target).Invoke(fadeInfo);
+            }
+        }
+
+        private void DispatchFadeUpdated(in FieldArrowFadeUpdate fadeInfo)
+        {
+            Delegate[] list = EventDispatchCache.Resolve(OnArrowFadeUpdated, ref _cachedFadeUpdatedKey, ref _cachedFadeUpdatedList);
+            if (list == null)
+            {
+                return;
+            }
+
+            Delegate snapshotAtStart = _cachedFadeUpdatedKey;
+            for (int i = 0; i < list.Length; i++)
+            {
+                if (_isShutdownBlocked) return;
+                Action<FieldArrowFadeUpdate> current = OnArrowFadeUpdated;
+                if (current == null) return;
+                Delegate target = list[i];
+                if (!ReferenceEquals(current, snapshotAtStart) &&
+                    !EventDispatchCache.Contains(current, target, ref _cachedFadeUpdatedKey, ref _cachedFadeUpdatedList))
+                {
+                    continue;
+                }
+
+                ((Action<FieldArrowFadeUpdate>)target).Invoke(fadeInfo);
+            }
+        }
+
+        private void DispatchArrowRemoved(in FieldArrowRemovalInfo removalInfo)
+        {
+            Delegate[] list = EventDispatchCache.Resolve(OnArrowRemoved, ref _cachedRemovedKey, ref _cachedRemovedList);
+            if (list == null)
+            {
+                return;
+            }
+
+            Delegate snapshotAtStart = _cachedRemovedKey;
+            for (int i = 0; i < list.Length; i++)
+            {
+                if (_isShutdownBlocked) return;
+                Action<FieldArrowRemovalInfo> current = OnArrowRemoved;
+                if (current == null) return;
+                Delegate target = list[i];
+                if (!ReferenceEquals(current, snapshotAtStart) &&
+                    !EventDispatchCache.Contains(current, target, ref _cachedRemovedKey, ref _cachedRemovedList))
+                {
+                    continue;
+                }
+
+                ((Action<FieldArrowRemovalInfo>)target).Invoke(removalInfo);
+            }
         }
 
         private static Transform ResolveVisualRoot(ArrowFlightController controller, Transform visualRoot)

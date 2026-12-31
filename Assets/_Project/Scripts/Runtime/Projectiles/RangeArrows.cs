@@ -53,6 +53,10 @@ namespace BowSimulator.Projectiles
 
         private int _nockedArrowId;
         private bool _isDisposed;
+        private Delegate _cachedArrowLaunchedKey;
+        private Delegate[] _cachedArrowLaunchedList;
+        private Delegate _cachedArrowImpactedKey;
+        private Delegate[] _cachedArrowImpactedList;
 
         /// <summary>실제 화살이 발사될 때 발생한다 (테스트·외부 피드백 관측용).</summary>
         public event Action<int, ArrowLaunchParams> OnArrowLaunched;
@@ -159,6 +163,7 @@ namespace BowSimulator.Projectiles
                 _fieldManager.Configure(_recoveryConfig, useManualTick: useManualStep, isPooled: true);
                 _fieldManager.OnArrowFadeUpdated += HandleArrowFadeUpdated;
                 _fieldManager.OnArrowRemoved += HandleArrowRemoved;
+                _fieldManager.PrimeEventCaches();
 
                 if (impactPrefab != null)
                 {
@@ -554,6 +559,8 @@ namespace BowSimulator.Projectiles
 
             OnArrowLaunched = null;
             OnArrowImpacted = null;
+            EventDispatchCache.Clear(ref _cachedArrowLaunchedKey, ref _cachedArrowLaunchedList);
+            EventDispatchCache.Clear(ref _cachedArrowImpactedKey, ref _cachedArrowImpactedList);
             _nockedArrowId = 0;
             Array.Clear(_heldArrowId, 0, _heldArrowId.Length);
             Array.Clear(_pullingArrowId, 0, _pullingArrowId.Length);
@@ -717,7 +724,7 @@ namespace BowSimulator.Projectiles
             }
 
             instance.StartTrail();
-            OnArrowLaunched?.Invoke(launchedId, launchParams);
+            DispatchArrowLaunched(launchedId, in launchParams);
             return launchedId;
         }
 
@@ -1079,7 +1086,57 @@ namespace BowSimulator.Projectiles
                 return;
             }
 
-            OnArrowImpacted?.Invoke(instance.ArrowId, impact);
+            DispatchArrowImpacted(instance.ArrowId, in impact);
+        }
+
+        private void DispatchArrowLaunched(int arrowId, in ArrowLaunchParams launchParams)
+        {
+            Delegate[] list = EventDispatchCache.Resolve(OnArrowLaunched, ref _cachedArrowLaunchedKey, ref _cachedArrowLaunchedList);
+            if (list == null)
+            {
+                return;
+            }
+
+            Delegate snapshotAtStart = _cachedArrowLaunchedKey;
+            for (int i = 0; i < list.Length; i++)
+            {
+                if (_isDisposed) return;
+                Action<int, ArrowLaunchParams> current = OnArrowLaunched;
+                if (current == null) return;
+                Delegate target = list[i];
+                if (!ReferenceEquals(current, snapshotAtStart) &&
+                    !EventDispatchCache.Contains(current, target, ref _cachedArrowLaunchedKey, ref _cachedArrowLaunchedList))
+                {
+                    continue;
+                }
+
+                ((Action<int, ArrowLaunchParams>)target).Invoke(arrowId, launchParams);
+            }
+        }
+
+        private void DispatchArrowImpacted(int arrowId, in ArrowImpactInfo impact)
+        {
+            Delegate[] list = EventDispatchCache.Resolve(OnArrowImpacted, ref _cachedArrowImpactedKey, ref _cachedArrowImpactedList);
+            if (list == null)
+            {
+                return;
+            }
+
+            Delegate snapshotAtStart = _cachedArrowImpactedKey;
+            for (int i = 0; i < list.Length; i++)
+            {
+                if (_isDisposed) return;
+                Action<int, ArrowImpactInfo> current = OnArrowImpacted;
+                if (current == null) return;
+                Delegate target = list[i];
+                if (!ReferenceEquals(current, snapshotAtStart) &&
+                    !EventDispatchCache.Contains(current, target, ref _cachedArrowImpactedKey, ref _cachedArrowImpactedList))
+                {
+                    continue;
+                }
+
+                ((Action<int, ArrowImpactInfo>)target).Invoke(arrowId, impact);
+            }
         }
 
         private void RecordScoreIfApplicable(RangeArrowInstance instance, in ArrowImpactInfo impact)

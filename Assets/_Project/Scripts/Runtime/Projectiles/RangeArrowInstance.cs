@@ -85,6 +85,7 @@ namespace BowSimulator.Projectiles
             _trail.sharedMaterial = line;
             FlightController.OnFlightEnded += StopTrail;
             FlightController.OnAnyImpact += _impactHandler;
+            FlightController.PrimeEventCaches();
         }
 
         public void StartTrail()

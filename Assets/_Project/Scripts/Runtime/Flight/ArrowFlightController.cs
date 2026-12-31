@@ -42,6 +42,14 @@ namespace BowSimulator.Flight
 
         private Action<ArrowImpactInfo> _handleImpactCallback;
         private Action<ArrowFlightEndInfo> _handleFlightEndedCallback;
+        private Delegate _cachedFirstImpactKey;
+        private Delegate[] _cachedFirstImpactList;
+        private Delegate _cachedSubsequentImpactKey;
+        private Delegate[] _cachedSubsequentImpactList;
+        private Delegate _cachedAnyImpactKey;
+        private Delegate[] _cachedAnyImpactList;
+        private Delegate _cachedFlightEndedKey;
+        private Delegate[] _cachedFlightEndedList;
 
         private Vector3 _cachedTipOffsetScaled;
         private Vector3 _lastAppliedForward = Vector3.forward;
@@ -57,6 +65,15 @@ namespace BowSimulator.Flight
 #endif
 
         internal Recovery.IArrowFadeTarget FadeTarget { get; private set; }
+        internal Action<ArrowFlightController, ArrowFlightEndInfo> ManagedFlightEndedHandler { get; set; }
+
+        internal void PrimeEventCaches()
+        {
+            EventDispatchCache.Resolve(OnFirstImpact, ref _cachedFirstImpactKey, ref _cachedFirstImpactList);
+            EventDispatchCache.Resolve(OnSubsequentImpact, ref _cachedSubsequentImpactKey, ref _cachedSubsequentImpactList);
+            EventDispatchCache.Resolve(OnAnyImpact, ref _cachedAnyImpactKey, ref _cachedAnyImpactList);
+            EventDispatchCache.Resolve(OnFlightEnded, ref _cachedFlightEndedKey, ref _cachedFlightEndedList);
+        }
 
         public void BindReferences(IArrowSegmentCaster caster, Rigidbody body, Collider[] colliders,
             Recovery.IArrowFadeTarget fadeTarget = null)
@@ -160,6 +177,11 @@ namespace BowSimulator.Flight
             OnSubsequentImpact = null;
             OnAnyImpact = null;
             OnFlightEnded = null;
+            ManagedFlightEndedHandler = null;
+            EventDispatchCache.Clear(ref _cachedFirstImpactKey, ref _cachedFirstImpactList);
+            EventDispatchCache.Clear(ref _cachedSubsequentImpactKey, ref _cachedSubsequentImpactList);
+            EventDispatchCache.Clear(ref _cachedAnyImpactKey, ref _cachedAnyImpactList);
+            EventDispatchCache.Clear(ref _cachedFlightEndedKey, ref _cachedFlightEndedList);
 
             if (_dropRigidbody != null)
             {
@@ -511,11 +533,11 @@ namespace BowSimulator.Flight
 
             if (impactInfo.IsFirstImpact)
             {
-                OnFirstImpact?.Invoke(impactInfo);
+                DispatchImpact(0, in impactInfo);
             }
             else
             {
-                OnSubsequentImpact?.Invoke(impactInfo);
+                DispatchImpact(1, in impactInfo);
             }
 
             if (_isShutdownBlocked)
@@ -523,7 +545,7 @@ namespace BowSimulator.Flight
                 return;
             }
 
-            OnAnyImpact?.Invoke(impactInfo);
+            DispatchImpact(2, in impactInfo);
         }
 
         private void HandleSimulationFlightEnded(ArrowFlightEndInfo endInfo)
@@ -549,7 +571,14 @@ namespace BowSimulator.Flight
                 _dropRigidbody.linearVelocity = endInfo.DropInitialVelocity;
             }
 
-            OnFlightEnded?.Invoke(endInfo);
+            DispatchFlightEnded(in endInfo);
+
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
+
+            ManagedFlightEndedHandler?.Invoke(this, endInfo);
 
             if (_isShutdownBlocked)
             {
@@ -561,6 +590,115 @@ namespace BowSimulator.Flight
                  endInfo.EndReason == ArrowFlightEndReason.MaxFlightTimeExceeded))
             {
                 Destroy(gameObject);
+            }
+        }
+
+        private void DispatchImpact(int slot, in ArrowImpactInfo impactInfo)
+        {
+            Action<ArrowImpactInfo> initial = GetImpactEvent(slot);
+            Delegate[] list = ResolveImpactCache(slot, initial, out Delegate snapshotAtStart);
+            if (list == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < list.Length; i++)
+            {
+                if (_isShutdownBlocked)
+                {
+                    return;
+                }
+
+                Action<ArrowImpactInfo> current = GetImpactEvent(slot);
+                if (current == null)
+                {
+                    return;
+                }
+
+                Delegate target = list[i];
+                if (!ReferenceEquals(current, snapshotAtStart) &&
+                    !ContainsImpactHandler(slot, current, target))
+                {
+                    continue;
+                }
+
+                ((Action<ArrowImpactInfo>)target).Invoke(impactInfo);
+            }
+        }
+
+        private Action<ArrowImpactInfo> GetImpactEvent(int slot)
+        {
+            if (slot == 0) return OnFirstImpact;
+            if (slot == 1) return OnSubsequentImpact;
+            return OnAnyImpact;
+        }
+
+        private Delegate[] ResolveImpactCache(int slot, Delegate current, out Delegate snapshot)
+        {
+            if (slot == 0)
+            {
+                Delegate[] list = EventDispatchCache.Resolve(current, ref _cachedFirstImpactKey, ref _cachedFirstImpactList);
+                snapshot = _cachedFirstImpactKey;
+                return list;
+            }
+
+            if (slot == 1)
+            {
+                Delegate[] list = EventDispatchCache.Resolve(current, ref _cachedSubsequentImpactKey, ref _cachedSubsequentImpactList);
+                snapshot = _cachedSubsequentImpactKey;
+                return list;
+            }
+
+            Delegate[] anyList = EventDispatchCache.Resolve(current, ref _cachedAnyImpactKey, ref _cachedAnyImpactList);
+            snapshot = _cachedAnyImpactKey;
+            return anyList;
+        }
+
+        private bool ContainsImpactHandler(int slot, Delegate current, Delegate target)
+        {
+            if (slot == 0)
+            {
+                return EventDispatchCache.Contains(current, target, ref _cachedFirstImpactKey, ref _cachedFirstImpactList);
+            }
+
+            if (slot == 1)
+            {
+                return EventDispatchCache.Contains(current, target, ref _cachedSubsequentImpactKey, ref _cachedSubsequentImpactList);
+            }
+
+            return EventDispatchCache.Contains(current, target, ref _cachedAnyImpactKey, ref _cachedAnyImpactList);
+        }
+
+        private void DispatchFlightEnded(in ArrowFlightEndInfo endInfo)
+        {
+            Delegate[] list = EventDispatchCache.Resolve(OnFlightEnded, ref _cachedFlightEndedKey, ref _cachedFlightEndedList);
+            if (list == null)
+            {
+                return;
+            }
+
+            Delegate snapshotAtStart = _cachedFlightEndedKey;
+            for (int i = 0; i < list.Length; i++)
+            {
+                if (_isShutdownBlocked)
+                {
+                    return;
+                }
+
+                Action<ArrowFlightEndInfo> current = OnFlightEnded;
+                if (current == null)
+                {
+                    return;
+                }
+
+                Delegate target = list[i];
+                if (!ReferenceEquals(current, snapshotAtStart) &&
+                    !EventDispatchCache.Contains(current, target, ref _cachedFlightEndedKey, ref _cachedFlightEndedList))
+                {
+                    continue;
+                }
+
+                ((Action<ArrowFlightEndInfo>)target).Invoke(endInfo);
             }
         }
 
