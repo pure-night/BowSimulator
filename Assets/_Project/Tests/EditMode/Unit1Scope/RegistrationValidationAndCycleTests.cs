@@ -105,7 +105,7 @@ namespace BowSimulator.Tests.EditMode.Unit1Scope
                 MapScopeLoader.BuildMapScope(ledger, root.transform, "MapScopeHost", dupMapInstallers));
             Assert.IsNotNull(ledger.ParentScope);
             Assert.IsFalse(ledger.ParentScope.Scope.IsBuilt);
-            ledger.ExecuteT0(isEngineUnload: false);
+            ledger.ExecuteT0(isWholeHierarchyDestroying: false);
             Assert.IsTrue(!ledger.ParentScope.Host);
 
             var ledger2 = new ScopeGenerationLedger("DupFacilityMap");
@@ -128,7 +128,7 @@ namespace BowSimulator.Tests.EditMode.Unit1Scope
 
             Assert.Throws<InvalidOperationException>(() =>
                 MapScopeLoader.BuildChildScope(ledger2, root.transform, "FacilityHost_Dup", dupFacilityInstallers));
-            ledger2.ExecuteT0(isEngineUnload: false);
+            ledger2.ExecuteT0(isWholeHierarchyDestroying: false);
             Assert.AreEqual(0, root.transform.childCount);
         }
 
@@ -152,7 +152,7 @@ namespace BowSimulator.Tests.EditMode.Unit1Scope
 
             Assert.Throws<VContainerException>(() => MapScopeLoader.CreateExternalFlowForTest(mapEntry, out _, out _));
 
-            ledger.ExecuteT0(isEngineUnload: false);
+            ledger.ExecuteT0(isWholeHierarchyDestroying: false);
             Assert.IsTrue(!mapEntry.Host);
             Assert.AreEqual(0, root.transform.childCount);
         }
@@ -183,7 +183,7 @@ namespace BowSimulator.Tests.EditMode.Unit1Scope
                     null));
             Assert.Throws<InvalidOperationException>(() => MapScopeLoader.CreateExternalFlowForTest(swapEntry, out _, out _));
             Assert.AreEqual(0, swapEntry.Scope.Container.Resolve<IMapGameFlowFactory>().CreatedCount);
-            swapLedger.ExecuteT0(isEngineUnload: false);
+            swapLedger.ExecuteT0(isWholeHierarchyDestroying: false);
             Assert.IsTrue(!swapEntry.Host);
 
             // 2. 동일 실물을 서로 다른 두 역할에 공유 지정 -> UIStartupValidator / CompositionRoleValidator에서 기동 차단
@@ -206,7 +206,7 @@ namespace BowSimulator.Tests.EditMode.Unit1Scope
                     null));
             Assert.Throws<InvalidOperationException>(() => MapScopeLoader.CreateExternalFlowForTest(dupEntry, out _, out _));
             Assert.AreEqual(0, dupEntry.Scope.Container.Resolve<IMapGameFlowFactory>().CreatedCount);
-            dupLedger.ExecuteT0(isEngineUnload: false);
+            dupLedger.ExecuteT0(isWholeHierarchyDestroying: false);
             Assert.IsTrue(!dupEntry.Host);
         }
 
@@ -236,7 +236,7 @@ namespace BowSimulator.Tests.EditMode.Unit1Scope
             Assert.IsNotNull(ledger.ParentScope);
             Assert.IsFalse(ledger.ParentScope.Scope.IsBuilt);
 
-            ledger.ExecuteT0(isEngineUnload: false);
+            ledger.ExecuteT0(isWholeHierarchyDestroying: false);
             Assert.IsTrue(!ledger.ParentScope.Host);
             Assert.AreEqual(0, root.transform.childCount);
         }

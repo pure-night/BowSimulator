@@ -52,7 +52,7 @@ namespace BowSimulator.Core
         {
             if (!_hasSnapshot || !_scene.isLoaded) return;
 
-            bool hadFog = _hasFog;
+            bool hasFogSnapshot = _hasFog;
             _hasSnapshot = false;
             _hasFog = false;
 
@@ -60,12 +60,12 @@ namespace BowSimulator.Core
             {
                 if (_hasDeferredRestoreRegistered) return;
                 _hasDeferredRestoreRegistered = true;
-                var record = new DeferredEnvironmentRestoreRecord(_scene, _sun, _profile, _snapshot, hadFog);
+                var record = new DeferredEnvironmentRestoreRecord(_scene, _sun, _profile, _snapshot, hasFogSnapshot);
                 record.Arm();
                 return;
             }
 
-            DeferredEnvironmentRestoreRecord.ApplyRestore(_sun, _profile, in _snapshot, hadFog);
+            DeferredEnvironmentRestoreRecord.ApplyRestore(_sun, _profile, in _snapshot, hasFogSnapshot);
         }
     }
 }

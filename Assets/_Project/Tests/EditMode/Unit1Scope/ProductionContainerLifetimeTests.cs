@@ -103,7 +103,8 @@ namespace BowSimulator.Tests.EditMode.Unit1Scope
 
             // 자식 A 닫기: A의 Scoped만 해제되고 부모 Singleton은 살아 있어야 한다.
             var concreteA = (FacilityOpeningHandle)handleA;
-            Assert.IsTrue(ledger.CloseChildScopeSync(childA));
+            ledger.CloseChildScopeSync(childA);
+            Assert.IsTrue(childA.IsDisposed);
             Assert.IsTrue(concreteA.IsClosed);
             Assert.AreEqual(1, concreteA.DisposeCount);
             Assert.IsFalse(concreteFromA.IsDisposed);
@@ -133,7 +134,7 @@ namespace BowSimulator.Tests.EditMode.Unit1Scope
             // 부모 종료: 모든 자식과 부모 Singleton이 각각 1회만 해제된다.
             var concreteB = (FacilityOpeningHandle)handleB;
             var concreteA2 = (FacilityOpeningHandle)handleA2;
-            ShutdownCompletionHandle shutdown = ledger.ExecuteT0(isEngineUnload: false);
+            ShutdownCompletionHandle shutdown = ledger.ExecuteT0(isWholeHierarchyDestroying: false);
             Assert.IsTrue(shutdown.IsT0Complete);
             Assert.AreEqual(1, concreteA.DisposeCount);
             Assert.AreEqual(1, concreteB.DisposeCount);
@@ -179,8 +180,8 @@ namespace BowSimulator.Tests.EditMode.Unit1Scope
 
             // 외부 원장 단독 소유 단위가 GameFlow를 정확히 1회 정리한다.
             ledger.RegisterExternalOwnershipUnit(_ => flow.Dispose());
-            ledger.ExecuteT0(isEngineUnload: false);
-            ledger.ExecuteT0(isEngineUnload: false);
+            ledger.ExecuteT0(isWholeHierarchyDestroying: false);
+            ledger.ExecuteT0(isWholeHierarchyDestroying: false);
             Assert.AreEqual(1, readDisposeCount());
             Assert.AreEqual(1, ledger.ExternalUnitDisposeCount);
             Assert.IsTrue(liveScore.IsShutdownBlocked);
@@ -222,13 +223,13 @@ namespace BowSimulator.Tests.EditMode.Unit1Scope
             Assert.AreEqual(ledger1.Generation, reg1.Generation);
             Assert.AreEqual(ledger2.Generation, reg2.Generation);
 
-            ledger1.ExecuteT0(isEngineUnload: false);
+            ledger1.ExecuteT0(isWholeHierarchyDestroying: false);
             Assert.IsTrue(reg1.IsDisposed);
             Assert.AreEqual(1, reg1.DisposeCount);
             Assert.IsFalse(reg2.IsDisposed);
             Assert.AreEqual(0, reg2.DisposeCount);
 
-            ledger2.ExecuteT0(isEngineUnload: false);
+            ledger2.ExecuteT0(isWholeHierarchyDestroying: false);
             Assert.IsTrue(reg2.IsDisposed);
             Assert.AreEqual(1, reg2.DisposeCount);
         }
@@ -278,7 +279,7 @@ namespace BowSimulator.Tests.EditMode.Unit1Scope
                     ledger.RegisterExternalOwnershipUnit(_ => flow.Dispose());
                     Assert.IsNotNull(flow);
 
-                    ledger.ExecuteT0(isEngineUnload: false);
+                    ledger.ExecuteT0(isWholeHierarchyDestroying: false);
                     Assert.AreEqual(1, readDisposeCount());
                 }
             }
@@ -314,7 +315,7 @@ namespace BowSimulator.Tests.EditMode.Unit1Scope
             Assert.IsFalse(mapEntry.Scope.autoRun);
             Assert.IsFalse(childEntry.Scope.autoRun);
 
-            ledger.ExecuteT0(isEngineUnload: false);
+            ledger.ExecuteT0(isWholeHierarchyDestroying: false);
         }
 
         [Test]
@@ -330,6 +331,15 @@ namespace BowSimulator.Tests.EditMode.Unit1Scope
                         $"Unexpected facility partial-close API on {entryType.Name}: {method.Name}");
                 }
             }
+
+            // 종료 오류·미결 읽기 전용 관찰 창구(ShutdownHandle)는 노출하되 원장 변경/부분폐장 메서드는 없다.
+            PropertyInfo shutdownProp = typeof(GameManager).GetProperty("ShutdownHandle", flags);
+            Assert.IsNotNull(shutdownProp);
+            Assert.AreEqual(typeof(ShutdownCompletionHandle), shutdownProp.PropertyType);
+            Assert.IsNull(shutdownProp.SetMethod);
+            MethodInfo closeChild = typeof(ScopeGenerationLedger).GetMethod("CloseChildScopeSync", flags | BindingFlags.NonPublic);
+            Assert.IsNotNull(closeChild);
+            Assert.AreEqual(typeof(void), closeChild.ReturnType);
         }
     }
 }

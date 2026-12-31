@@ -117,7 +117,7 @@ namespace BowSimulator.Tests.EditMode.Unit1Scope
                         new DelegateInstaller(_ => throw new InvalidOperationException("BeforeBuildFault"))
                     }));
 
-            ShutdownCompletionHandle handleBefore = ledgerBefore.ExecuteT0(isEngineUnload: false);
+            ShutdownCompletionHandle handleBefore = ledgerBefore.ExecuteT0(isWholeHierarchyDestroying: false);
             Assert.IsTrue(handleBefore.IsT0Complete);
             Assert.IsTrue(handleBefore.IsT1Complete);
             Assert.AreEqual(ScopeTeardownState.Completed, handleBefore.State);
@@ -152,7 +152,7 @@ namespace BowSimulator.Tests.EditMode.Unit1Scope
             Assert.AreEqual(1, TrackedManagedService.CreatedCount);
             Assert.AreEqual(0, TrackedManagedService.DisposedCount);
 
-            ShutdownCompletionHandle handleDuring = ledgerDuring.ExecuteT0(isEngineUnload: false);
+            ShutdownCompletionHandle handleDuring = ledgerDuring.ExecuteT0(isWholeHierarchyDestroying: false);
             Assert.AreEqual(1, TrackedManagedService.DisposedCount);
             Assert.IsTrue(handleDuring.IsT0Complete);
             Assert.IsTrue(handleDuring.IsT1Complete);
@@ -180,7 +180,7 @@ namespace BowSimulator.Tests.EditMode.Unit1Scope
             Assert.AreEqual(1, TrackedManagedService.CreatedCount);
             Assert.IsFalse(createdService.IsDisposed);
 
-            ShutdownCompletionHandle handleAfter = ledgerAfter.ExecuteT0(isEngineUnload: false);
+            ShutdownCompletionHandle handleAfter = ledgerAfter.ExecuteT0(isWholeHierarchyDestroying: false);
             Assert.IsTrue(createdService.IsDisposed);
             Assert.AreEqual(1, TrackedManagedService.DisposedCount);
             Assert.AreEqual(1, externalDisposeCount);
@@ -202,13 +202,13 @@ namespace BowSimulator.Tests.EditMode.Unit1Scope
             ledger.TrackAcquiredLease("ReentryLease", false, new PrefabLease(_catalog, _config, () =>
             {
                 leaseReleases++;
-                reentrantFromLease = ledger.ExecuteT0(isEngineUnload: false);
+                reentrantFromLease = ledger.ExecuteT0(isWholeHierarchyDestroying: false);
             }));
 
             ledger.RegisterExternalOwnershipUnit(_ =>
             {
                 externalDisposes++;
-                reentrantFromExternal = ledger.ExecuteT0(isEngineUnload: false);
+                reentrantFromExternal = ledger.ExecuteT0(isWholeHierarchyDestroying: false);
             });
 
             MapScopeLoader.BuildMapScope(
@@ -221,8 +221,8 @@ namespace BowSimulator.Tests.EditMode.Unit1Scope
                     _config,
                     null));
 
-            ShutdownCompletionHandle first = ledger.ExecuteT0(isEngineUnload: false);
-            ShutdownCompletionHandle second = ledger.ExecuteT0(isEngineUnload: false);
+            ShutdownCompletionHandle first = ledger.ExecuteT0(isWholeHierarchyDestroying: false);
+            ShutdownCompletionHandle second = ledger.ExecuteT0(isWholeHierarchyDestroying: false);
 
             Assert.AreSame(first, second);
             Assert.AreSame(first, reentrantFromExternal);
@@ -264,7 +264,7 @@ namespace BowSimulator.Tests.EditMode.Unit1Scope
                     null));
             MapSharedRegistry singleton = mapEntry.Scope.Container.Resolve<MapSharedRegistry>();
 
-            ShutdownCompletionHandle handle = ledger.ExecuteT0(isEngineUnload: false);
+            ShutdownCompletionHandle handle = ledger.ExecuteT0(isWholeHierarchyDestroying: false);
 
             // 독립 정리 항목이 모두 끝까지 수행되고, 실패 원문은 덮이지 않는다.
             Assert.IsTrue(handle.IsT0Complete);
@@ -295,7 +295,7 @@ namespace BowSimulator.Tests.EditMode.Unit1Scope
             CancellationToken token = ledger.RegisterCancellationSource(cts);
             ledger.BeginPendingPrepare();
 
-            ShutdownCompletionHandle handle = ledger.ExecuteT0(isEngineUnload: false);
+            ShutdownCompletionHandle handle = ledger.ExecuteT0(isWholeHierarchyDestroying: false);
 
             Assert.IsTrue(token.IsCancellationRequested);
             Assert.IsTrue(handle.IsT0Complete);

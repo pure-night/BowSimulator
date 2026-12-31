@@ -28,6 +28,7 @@ namespace BowSimulator.Composition
         private int _externalUnitDisposeCount;
         private bool _hasStartedT0;
         private bool _hasStartedT1;
+        private bool _isApplicationQuitting;
         private bool _isDisposingCancellationSources;
 
         public int Generation { get; }
@@ -55,6 +56,7 @@ namespace BowSimulator.Composition
             return !string.IsNullOrEmpty(key) && BlockedFaultKeys.Contains(key);
         }
 
+#if UNITY_INCLUDE_TESTS
         public static void ClearBlockedFaultKeyForRecovery(string key)
         {
             if (!string.IsNullOrEmpty(key)) BlockedFaultKeys.Remove(key);
@@ -64,6 +66,7 @@ namespace BowSimulator.Composition
         {
             BlockedFaultKeys.Clear();
         }
+#endif
 
         public bool CanOpenChildKey(string childKey)
         {
@@ -160,11 +163,18 @@ namespace BowSimulator.Composition
             ScopeLifecycleTelemetry.Emit(ScopeLifecycleEventKind.LateLeaseReturned, Generation, resourceId);
         }
 
-        /// <summary>격리된 자식 스코프 단독 닫기(테스트 및 단위 2 이후용. 단위 1 게임 진입점에는 미노출).</summary>
-        public bool CloseChildScopeSync(TrackedScopeEntry childEntry, bool isEngineUnload = false)
+        /// <summary>
+        /// 격리된 자식 스코프 단독 닫기(테스트 및 조립 경계 내부 전용; 단위 1 비개발 공개 진입점에는 미노출).
+        /// 상태는 childEntry.IsDisposed 및 대상 핸들의 IsClosed로 관찰한다.
+        /// </summary>
+#if UNITY_INCLUDE_TESTS
+        public void CloseChildScopeSync(TrackedScopeEntry childEntry, bool isEngineUnload = false)
+#else
+        internal void CloseChildScopeSync(TrackedScopeEntry childEntry, bool isEngineUnload = false)
+#endif
         {
-            if (childEntry == null || !childEntry.IsChild) return false;
-            if (childEntry.IsClosing || childEntry.IsDisposed) return false;
+            if (childEntry == null || !childEntry.IsChild) return;
+            if (childEntry.IsClosing || childEntry.IsDisposed) return;
 
             long startTicks = ScopeLifecycleTelemetry.CaptureTimestamp();
             long startBytes = ScopeLifecycleTelemetry.CaptureAllocatedBytes();
@@ -172,7 +182,7 @@ namespace BowSimulator.Composition
 
             childEntry.MarkClosing();
             if (isEngineUnload) childEntry.MarkEngineDestroying();
-            DisposeScopeEntryIsolated(childEntry, isEngineUnload, "ChildClose");
+            DisposeScopeEntryIsolated(childEntry, isWholeHierarchyDestroying: isEngineUnload, "ChildClose");
 
             ScopeLifecycleTelemetry.Emit(
                 ScopeLifecycleEventKind.ChildCloseComplete,
@@ -180,21 +190,22 @@ namespace BowSimulator.Composition
                 childEntry.ScopeKey,
                 startTicks,
                 startBytes);
-            return true;
         }
 
         /// <summary>
         /// 전체 맵 종료의 동기 구간 T0를 시작하고 공유 완료 핸들을 반환한다.
         /// 첫 await/yield/다음 프레임 이전, 호출 반환 전에 모든 동기 정리를 마친다 (§7.3).
         /// </summary>
-        public ShutdownCompletionHandle ExecuteT0(bool isEngineUnload)
+        public ShutdownCompletionHandle ExecuteT0(bool isWholeHierarchyDestroying, bool isApplicationQuitting = false)
         {
             if (_hasStartedT0)
             {
+                if (isApplicationQuitting) _isApplicationQuitting = true;
                 return _shutdownHandle;
             }
 
             _hasStartedT0 = true;
+            _isApplicationQuitting = isApplicationQuitting;
             _shutdownHandle = new ShutdownCompletionHandle(Generation);
             _shutdownHandle.TransitionState(ScopeTeardownState.ClosingT0);
 
@@ -202,45 +213,48 @@ namespace BowSimulator.Composition
             long t0Bytes = ScopeLifecycleTelemetry.CaptureAllocatedBytes();
             ScopeLifecycleTelemetry.Emit(ScopeLifecycleEventKind.T0Start, Generation, OwnerKey);
 
-            // 1. 준비 취소 요청 및 진입점 출력/구독 즉시 차단
-            CancelAllSources();
+            // 1. 취소 콜백 실행 전 공개·Tick·입력·활성 구독을 먼저 즉시 차단한다 (§7.3.1).
             if (_beforeT0Action != null)
             {
                 Action<bool> hook = _beforeT0Action;
                 _beforeT0Action = null;
-                RunIsolated(OwnerKey, "BeforeT0", () => hook(isEngineUnload));
+                RunIsolated(OwnerKey, "BeforeT0", () => hook(isWholeHierarchyDestroying));
             }
 
-            // 2. 자식 스코프 역순 동기 종료 (이미 닫히는 자식은 중복 정리 없이 합류)
+            // 2. 준비 취소 요청 (콜백 내 중첩 Dispose/CloseAsync/EndPendingPrepare 시에도 T0 완료 전 T1 진입 차단)
+            CancelAllSources();
+
+            // 3. 자식 스코프 역순 동기 종료 (이미 닫히는 자식은 중복 정리 없이 합류)
             for (int i = _childScopes.Count - 1; i >= 0; i--)
             {
                 TrackedScopeEntry child = _childScopes[i];
                 if (child.IsDisposed) continue;
-                if (isEngineUnload) child.MarkEngineDestroying();
+                if (isWholeHierarchyDestroying) child.MarkEngineDestroying();
                 child.MarkClosing();
-                DisposeScopeEntryIsolated(child, isEngineUnload, "T0ChildScope");
+                DisposeScopeEntryIsolated(child, isWholeHierarchyDestroying, "T0ChildScope");
             }
 
-            // 3. §7.1 외부 소유 단위(GameFlow + SpawnManager + 환경 복원) 단 1회 동기 정리
+            // 4. §7.1 외부 소유 단위(GameFlow + SpawnManager + 환경 복원) 단 1회 동기 정리
             if (_externalUnitDisposeAction != null)
             {
                 Action<bool> disposeExternal = _externalUnitDisposeAction;
                 _externalUnitDisposeAction = null;
                 _externalUnitDisposeCount++;
-                RunIsolated(OwnerKey, "T0ExternalUnit", () => disposeExternal(isEngineUnload));
+                RunIsolated(OwnerKey, "T0ExternalUnit", () => disposeExternal(isWholeHierarchyDestroying));
             }
 
-            // 4. 부모 스코프 동기 종료 (자식→부모 순서)
+            // 5. 부모 스코프 동기 종료 (자식→부모 순서)
             if (_parentScope != null && !_parentScope.IsDisposed)
             {
-                if (isEngineUnload) _parentScope.MarkEngineDestroying();
+                if (isWholeHierarchyDestroying) _parentScope.MarkEngineDestroying();
                 _parentScope.MarkClosing();
-                DisposeScopeEntryIsolated(_parentScope, isEngineUnload, "T0ParentScope");
+                DisposeScopeEntryIsolated(_parentScope, isWholeHierarchyDestroying, "T0ParentScope");
             }
 
             DisposeCancellationSources();
 
             _shutdownHandle.MarkT0Complete();
+            _shutdownHandle.UpdatePendingCounts(CountAliveDestroyTargets(), CountUnreturnedLeases());
             if (_pendingPrepareCount > 0)
             {
                 _shutdownHandle.TransitionState(ScopeTeardownState.PendingCancellation);
@@ -274,19 +288,49 @@ namespace BowSimulator.Composition
             long t1Bytes = ScopeLifecycleTelemetry.CaptureAllocatedBytes();
             ScopeLifecycleTelemetry.Emit(ScopeLifecycleEventKind.T1Start, Generation, OwnerKey);
 
-            // 자식 호스트 소멸 확인 후 자식 사용권 선반환
-            while (HasAliveChildDestroyTargets() && Application.isPlaying)
+            // 자식 호스트 실제 소멸 대기 (다음 프레임이 없는 앱 종료에서는 무한 대기 없이 빠져나오되 미소멸 반환을 꾸미지 않는다)
+            while (HasAliveChildDestroyTargets() && Application.isPlaying && !_isApplicationQuitting)
             {
                 await Task.Yield();
             }
-            ReleaseLeasesByKind(isChildLease: true);
+            if (!HasAliveChildDestroyTargets())
+            {
+                ReleaseLeasesByKind(isChildLease: true);
+            }
 
-            // 부모 호스트 및 런타임 루트 소멸 확인 후 공용 사용권 최종 반환
-            while (HasAliveParentDestroyTargets() && Application.isPlaying)
+            // 부모 호스트 및 런타임 루트 실제 소멸 대기
+            while (HasAliveParentDestroyTargets() && Application.isPlaying && !_isApplicationQuitting)
             {
                 await Task.Yield();
             }
-            ReleaseLeasesByKind(isChildLease: false);
+            if (!HasAliveParentDestroyTargets())
+            {
+                ReleaseLeasesByKind(isChildLease: false);
+            }
+
+            int aliveTargets = CountAliveDestroyTargets();
+            int unreturnedLeases = CountUnreturnedLeases();
+            _shutdownHandle.UpdatePendingCounts(aliveTargets, unreturnedLeases);
+
+            // 다음 프레임이 없는 종료에서 실물이 아직 살아있거나 미반환 사용권이 남아 있으면 Completed로 꾸미지 않는다 (§7.4).
+            if (_isApplicationQuitting || !Application.isPlaying)
+            {
+                if (aliveTargets > 0 || unreturnedLeases > 0 || _pendingPrepareCount > 0)
+                {
+                    if (_shutdownHandle.HasFaults)
+                    {
+                        _shutdownHandle.MarkQuitUnresolved(ScopeTeardownState.Faulted, aliveTargets, unreturnedLeases);
+                    }
+                    else
+                    {
+                        ScopeTeardownState unresolvedState = _pendingPrepareCount > 0
+                            ? ScopeTeardownState.PendingCancellation
+                            : ScopeTeardownState.PendingDeferredDestroy;
+                        _shutdownHandle.MarkQuitUnresolved(unresolvedState, aliveTargets, unreturnedLeases);
+                    }
+                    return;
+                }
+            }
 
             if (_pendingPrepareCount > 0)
             {
@@ -299,24 +343,39 @@ namespace BowSimulator.Composition
 
         private void TryAdvanceT1AfterPendingSettled()
         {
-            if (!_hasStartedT0 || _shutdownHandle == null || _shutdownHandle.IsT1Complete) return;
+            // T0 완료 및 T1 시작 전에는 절대 T1 반환·완료로 조기 진입하지 않는다.
+            if (!_hasStartedT0 || _shutdownHandle == null || !_shutdownHandle.IsT0Complete || !_hasStartedT1 || _shutdownHandle.IsT1Complete)
+                return;
             if (_pendingPrepareCount > 0) return;
 
-            // T1이 이미 파괴 대기를 끝내고 취소 미확정 상태에서 대기 중이었다면 최종 완료 처리
-            if (!HasAliveChildDestroyTargets() && !HasAliveParentDestroyTargets())
+            if (!HasAliveChildDestroyTargets())
             {
                 ReleaseLeasesByKind(isChildLease: true);
+            }
+
+            if (!HasAliveParentDestroyTargets())
+            {
                 ReleaseLeasesByKind(isChildLease: false);
+            }
+
+            int aliveTargets = CountAliveDestroyTargets();
+            int unreturnedLeases = CountUnreturnedLeases();
+            _shutdownHandle.UpdatePendingCounts(aliveTargets, unreturnedLeases);
+
+            if (aliveTargets == 0 && unreturnedLeases == 0)
+            {
                 FinalizeT1(0L, 0L);
             }
         }
 
         private void FinalizeT1(long t1Ticks, long t1Bytes)
         {
+            int aliveTargets = CountAliveDestroyTargets();
+            int unreturnedLeases = CountUnreturnedLeases();
             ScopeTeardownState finalState = _shutdownHandle.HasFaults
                 ? ScopeTeardownState.Faulted
                 : ScopeTeardownState.Completed;
-            _shutdownHandle.MarkT1Finished(finalState);
+            _shutdownHandle.MarkT1Finished(finalState, aliveTargets, unreturnedLeases);
             ScopeLifecycleTelemetry.Emit(
                 ScopeLifecycleEventKind.T1Complete,
                 Generation,
@@ -354,19 +413,19 @@ namespace BowSimulator.Composition
             }
         }
 
-        private void DisposeScopeEntryIsolated(TrackedScopeEntry entry, bool isEngineUnload, string stage)
+        private void DisposeScopeEntryIsolated(TrackedScopeEntry entry, bool isWholeHierarchyDestroying, string stage)
         {
             if (entry.IsDisposed) return;
             entry.MarkDisposed();
 
-            bool isDestroyingByEngine = isEngineUnload || entry.IsEngineDestroying ||
+            bool isThisEntryDestroyingByEngine = isWholeHierarchyDestroying || entry.IsEngineDestroying ||
                 (entry.HasScopeComponent && entry.Scope.IsEngineDestroying);
 
             RunIsolated(entry.ScopeKey, stage, () =>
             {
                 if (entry.HasScopeComponent)
                 {
-                    if (isDestroyingByEngine)
+                    if (isThisEntryDestroyingByEngine)
                     {
                         entry.Scope.DisposeScopeOnly();
                     }
@@ -375,7 +434,7 @@ namespace BowSimulator.Composition
                         entry.Scope.DisposeScopeAndDestroyHost();
                     }
                 }
-                else if (entry.Host && !isDestroyingByEngine)
+                else if (entry.Host && !isThisEntryDestroyingByEngine)
                 {
                     // 호스트만 확보하고 스코프 컴포넌트를 붙이지 못한 경우만 원장이 직접 파괴한다 (§7.2.4).
                     if (Application.isPlaying)
@@ -412,6 +471,31 @@ namespace BowSimulator.Composition
                 if (_trackedRoots[i]) return true;
             }
             return false;
+        }
+
+        private int CountAliveDestroyTargets()
+        {
+            int count = 0;
+            for (int i = 0; i < _childScopes.Count; i++)
+            {
+                if (_childScopes[i].Host) count++;
+            }
+            if (_parentScope != null && _parentScope.Host) count++;
+            for (int i = 0; i < _trackedRoots.Count; i++)
+            {
+                if (_trackedRoots[i]) count++;
+            }
+            return count;
+        }
+
+        private int CountUnreturnedLeases()
+        {
+            int count = 0;
+            for (int i = 0; i < _leases.Count; i++)
+            {
+                if (!_leases[i].HasReturned && !_leases[i].HasFaulted) count++;
+            }
+            return count;
         }
 
         private void CancelAllSources()

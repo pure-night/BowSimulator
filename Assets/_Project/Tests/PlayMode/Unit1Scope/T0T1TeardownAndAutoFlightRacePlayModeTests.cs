@@ -273,7 +273,8 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
             StartAutoFlight(out Transform arrowRoot, out _);
 
             // A가 이미 닫히는 도중 전체 맵 종료가 합류하는 경합 (§5.2, §7.5)
-            Assert.IsTrue(ledger.CloseChildScopeSync(facilityEntry));
+            ledger.CloseChildScopeSync(facilityEntry);
+            Assert.IsTrue(facilityEntry.IsDisposed);
             Assert.AreEqual(1, openingHandle.DisposeCount);
 
             _entry.Dispose();

@@ -30,10 +30,12 @@ namespace BowSimulator.Core
         public RangeGameConfig Config => _config;
         public bool IsReady { get; private set; }
 
-        /// <summary>외부 세대 원장(종료 상태·T0/T1 완료·격리 오류 관찰용).</summary>
-        public ScopeGenerationLedger ActiveLedger => _ledger;
+        /// <summary>종료 상태·오류·미결 읽기 전용 관찰 창구(원장 변경·단독 폐장 비노출).</summary>
+        public ShutdownCompletionHandle ShutdownHandle => _ledger?.ShutdownHandle;
 
 #if UNITY_INCLUDE_TESTS
+        /// <summary>테스트 빌드 한정 외부 세대 원장 조회 창구.</summary>
+        public ScopeGenerationLedger ActiveLedger => _ledger;
         public static Action<GameManager> D5BeforeUpdate { get; set; }
         public static Action<GameManager> D5AfterUpdate { get; set; }
 #endif
@@ -53,10 +55,11 @@ namespace BowSimulator.Core
             _isManualLocked = isManual;
 
             bool isPendingPrepareActive = false;
+            SpawnManager ownedSpawn = null;
             try
             {
                 _ledger = new ScopeGenerationLedger(MapKey);
-                _ledger.RegisterBeforeT0Hook(_ => HandleBeforeT0());
+                _ledger.RegisterBeforeT0Hook(_ => HandleBeforeT0(ownedSpawn));
 
                 var loadingCts = new CancellationTokenSource();
                 CancellationToken loadingToken = _ledger.RegisterCancellationSource(loadingCts);
@@ -112,28 +115,32 @@ namespace BowSimulator.Core
                 // 2. §2.6 기동 계약 3번·§7.1: 스코프가 관리하는 MapGameFlowFactory로 실제 GameFlow 1개를 생성하고
                 //    모든 등록 모듈의 역할 검증·사전 설정을 수행한 즉시 외부 원장 단독 소유로 등록한다.
                 GameFlow flow = MapScopeLoader.CreateSingleExternalGameFlow(mapEntry);
-                _ledger.RegisterExternalOwnershipUnit(isEngineUnload =>
+                _ledger.RegisterExternalOwnershipUnit(isWholeHierarchyDestroying =>
                 {
+                    SpawnManager spawnToDispose = ownedSpawn;
+                    ownedSpawn = null;
+                    _spawn = null;
                     try
                     {
                         flow.Dispose((step, err) => _ledger.RecordFault("GameFlow", step, err));
                     }
                     finally
                     {
-                        _spawn?.Dispose(isEngineUnload);
+                        spawnToDispose?.Dispose(isWholeHierarchyDestroying);
                     }
                 });
 
                 // 3. 환경 생성·런타임 루트 원장 등록 및 월드/표면 초기화
-                _spawn = new SpawnManager(gameObject, lease);
-                _ledger.TrackRuntimeRoot(_spawn.Root);
-                _spawn.SpawnEnvironment(lease.Config.Environment);
-                flow.Initialize(_spawn);
+                ownedSpawn = new SpawnManager(gameObject, lease);
+                _spawn = ownedSpawn;
+                _ledger.TrackRuntimeRoot(ownedSpawn.Root);
+                ownedSpawn.SpawnEnvironment(lease.Config.Environment);
+                flow.Initialize(ownedSpawn);
 
                 // 4. 초기 시설 A 자식 스코프 수동 Build 및 검증·게시 (비소유 핸들만 연결, 단위 1에서는 부분 폐장 미노출)
                 string openingId = $"{InitialFacilityKey}#{_ledger.Generation}";
                 var facilityDescriptor = new FacilityOpeningDescriptor(InitialFacilityKey, openingId, _ledger.Generation);
-                var facilityAssets = new FacilityNonOwningAssetsHandle(_spawn.Range, flow.LiveScore);
+                var facilityAssets = new FacilityNonOwningAssetsHandle(ownedSpawn.Range, flow.LiveScore);
                 var facilityInstallers = ProductionInstallerFactory.CreateFacilityInstallers(
                     facilityDescriptor,
                     facilityAssets);
@@ -184,12 +191,12 @@ namespace BowSimulator.Core
             }
         }
 
-        private void HandleBeforeT0()
+        private void HandleBeforeT0(SpawnManager ownedSpawn)
         {
             _isDisposed = true;
             IsReady = false;
             SceneManager.activeSceneChanged -= HandleActivation;
-            _spawn?.SetOutput(false, _isManualLocked);
+            ownedSpawn?.SetOutput(false, _isManualLocked);
             ClearLiveGameOnShutdown();
             _provider = null;
         }
@@ -219,7 +226,7 @@ namespace BowSimulator.Core
 
         private void Fail(Exception error)
         {
-            DisposeInternal(isEngineUnload: false);
+            DisposeInternal(isWholeHierarchyDestroying: false, isApplicationQuitting: false);
             Debug.LogError("ForestRange initialization: " + error, this);
         }
 
@@ -235,31 +242,34 @@ namespace BowSimulator.Core
         }
 
         private void OnApplicationPause(bool isPaused) => _game?.SetPaused(isPaused);
-        private void OnApplicationQuit() => _game?.Save();
-        private void OnDestroy() => DisposeInternal(isEngineUnload: true);
+
+        private void OnApplicationQuit() =>
+            DisposeInternal(isWholeHierarchyDestroying: false, isApplicationQuitting: true);
+
+        private void OnDestroy() =>
+            DisposeInternal(isWholeHierarchyDestroying: true, isApplicationQuitting: false);
 
         public override void Dispose()
         {
-            DisposeInternal(isEngineUnload: false);
+            DisposeInternal(isWholeHierarchyDestroying: false, isApplicationQuitting: false);
         }
 
         /// <summary>Dispose와 동일한 T0/T1 완료 핸들을 공유해 비동기 종료 완료를 관찰한다.</summary>
         public Task<ScopeTeardownState> CloseAsync()
         {
-            ShutdownCompletionHandle handle = DisposeInternal(isEngineUnload: false);
+            ShutdownCompletionHandle handle = DisposeInternal(isWholeHierarchyDestroying: false, isApplicationQuitting: false);
             return handle != null ? handle.CompletionTask : Task.FromResult(ScopeTeardownState.Completed);
         }
 
-        private ShutdownCompletionHandle DisposeInternal(bool isEngineUnload)
+        private ShutdownCompletionHandle DisposeInternal(bool isWholeHierarchyDestroying, bool isApplicationQuitting)
         {
             _isDisposed = true;
             IsReady = false;
 
             if (_ledger != null)
             {
-                ShutdownCompletionHandle handle = _ledger.ExecuteT0(isEngineUnload);
-                _spawn = null;
-                return handle;
+                // 재진입 호출 시에도 세대 소유 _spawn을 지우지 않고 동일 완료 핸들만 공유한다.
+                return _ledger.ExecuteT0(isWholeHierarchyDestroying, isApplicationQuitting);
             }
 
             SceneManager.activeSceneChanged -= HandleActivation;
