@@ -30,6 +30,7 @@ namespace BowSimulator.UI
         private readonly RangeScoreboard _board;
         private readonly TeleportGuide _guide;
         private readonly Text _notice;
+        private bool _isStopped;
         private bool _isDisposed;
 
         public event Action<RecallButton> OnRecallRequested;
@@ -76,7 +77,7 @@ namespace BowSimulator.UI
 
         public void SetControllerOpacity(float opacity)
         {
-            if (_isDisposed) return;
+            if (_isStopped) return;
             _leftBridge.SetOpacity(opacity);
             _rightBridge.SetOpacity(opacity);
         }
@@ -86,13 +87,13 @@ namespace BowSimulator.UI
 
         public void Notify(string notice)
         {
-            if (!_isDisposed) _menu.Notify(notice);
+            if (!_isStopped) _menu.Notify(notice);
         }
 
         public bool ConsumeMenuInput(in HandSample left, in HandSample right, Pose eyes,
             Pose leftAim, Pose rightAim, bool canPlay, out bool canRight)
         {
-            if (_isDisposed)
+            if (_isStopped)
             {
                 canRight = false;
                 return true;
@@ -103,8 +104,8 @@ namespace BowSimulator.UI
             _menu.Tick(eyes, canPlay && left.IsMenuPressed, leftAim, rightAim,
                 canLeft, canRight, left.IsSelectPressed, right.IsSelectPressed);
             // 메뉴 조작의 통지에서 종료됐으면 이 프레임의 손 입력은 더 쓰지 않는다.
-            if (_isDisposed) canRight = false;
-            return _isDisposed || !canPlay || wasOpen || _menu.IsOpen;
+            if (_isStopped) canRight = false;
+            return _isStopped || !canPlay || wasOpen || _menu.IsOpen;
         }
 
         private bool AtControl(Vector3 palm)
@@ -118,7 +119,7 @@ namespace BowSimulator.UI
 
         public void Present(in WeaponFrameOutput frame, float deltaTime)
         {
-            if (_isDisposed) return;
+            if (_isStopped) return;
             _guide.Draw(_travel);
             var left = frame.LeftHand;
             var right = frame.RightHand;
@@ -140,16 +141,23 @@ namespace BowSimulator.UI
             }
         }
 
+        /// <summary>종료가 시작되면 설정 패널의 구독과 화면 진행만 먼저 막습니다. 실물 해제는 Dispose가 맡습니다.</summary>
+        internal void StopForShutdown()
+        {
+            if (_isStopped) return;
+            _isStopped = true;
+            // 생성 도중 실패한 해제에서는 메뉴가 아직 없을 수 있다.
+            if (_menu == null) return;
+            _menu.OnRecall -= HandleRecall;
+            _menu.Detach();
+        }
+
         public void Dispose()
         {
             if (_isDisposed) return;
             _isDisposed = true;
+            StopForShutdown();
             OnRecallRequested = null;
-            if (_menu != null)
-            {
-                _menu.OnRecall -= HandleRecall;
-                _menu.Detach();
-            }
             _board?.Detach();
             _guide?.Release();
             _leftBridge.SetViewer(null);

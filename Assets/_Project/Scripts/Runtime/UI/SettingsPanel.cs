@@ -159,6 +159,8 @@ namespace BowSimulator.UI
                     else if (action >= 0) _preferences.Adjust(Order[action / 2], action % 2 == 0 ? -1 : 1);
                 }
             }
+            // 조작의 콜백에서 종료됐으면 진행 중이던 Tick도 더 쓰지 않는다.
+            if (_isDetached) return;
             _isPressed[0] = !leftValid || leftSelect;
             _isPressed[1] = !rightValid || rightSelect;
         }

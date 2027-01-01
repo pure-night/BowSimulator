@@ -2,6 +2,8 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
+using System.Threading;
 using BowSimulator.Composition;
 using BowSimulator.Core;
 using BowSimulator.Settings;
@@ -205,6 +207,82 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
             Assert.AreEqual(1, _provider.SuccessfulReleases);
             _preferences.OnChanged -= HandleFirst;
             _preferences.OnChanged -= HandleUnrelated;
+        }
+
+        /// <summary>T0의 취소 단계는 UI 해제보다 앞선다. GameFlow가 UIManager.StopForShutdown을 연동해야 통과한다.</summary>
+        [UnityTest]
+        public IEnumerator ProviderCancellationChangesPreferences_UiStaysUnchangedAndUnrelatedSubscriberRuns(
+            [Values(RangeOption.LeftGrip, RangeOption.ControllerOpacity)] RangeOption option)
+        {
+            yield return Load();
+            var ledger = _entry.ActiveLedger;
+            Transform menuRoot = _entry.MenuAnchor;
+            int canceledCalls = 0;
+            int disposedUnitsAtCancel = -1;
+            bool isMenuAliveAtCancel = false;
+            Exception error = null;
+            List<string> changes = null;
+            void HandleCanceled()
+            {
+                canceledCalls++;
+                disposedUnitsAtCancel = ledger.ExternalUnitDisposeCount;
+                isMenuAliveAtCancel = menuRoot;
+                var before = new PresentationSnapshot(_scene);
+                error = Change(option);
+                changes = before.FindChanges();
+            }
+
+            using (CancellationTokenRegistration registration = _provider.Token.Register(HandleCanceled))
+                _entry.Dispose();
+
+            Assert.AreEqual(1, canceledCalls);
+            string evidence = Describe(changes, error);
+            TestContext.WriteLine(evidence);
+            Assert.AreEqual(0, disposedUnitsAtCancel, "UI 해제 전의 취소 콜백이어야 합니다.");
+            Assert.IsTrue(isMenuAliveAtCancel);
+            Assert.IsNull(error, evidence);
+            CollectionAssert.AreEqual(new[] { option }, _unrelated, evidence);
+            CollectionAssert.IsEmpty(changes, "종료 시작 뒤 화면 쓰기: " + evidence);
+
+            yield return null;
+            yield return null;
+            Assert.IsTrue(menuRoot == null);
+            Assert.IsTrue(_preferences.Set(RangeOption.Haptics, 75));
+            CollectionAssert.AreEqual(new[] { option, RangeOption.Haptics }, _unrelated);
+            Assert.AreEqual(1, _observer.Sessions.Count);
+            Assert.AreEqual(1, _observer.Released.Count);
+            Assert.AreEqual(1, ledger.ExternalUnitDisposeCount);
+            Assert.AreEqual(ScopeTeardownState.Completed, ledger.ShutdownHandle.State);
+        }
+
+        [UnityTest]
+        public IEnumerator UiStopForShutdown_BlocksUiWritesOnly_AndDisposeStillReleasesObjects()
+        {
+            yield return Load();
+            Transform menuRoot = _entry.MenuAnchor;
+            FieldInfo gameField = typeof(RangeGame).GetField("_game", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.IsNotNull(gameField);
+            object ui = FlowProbe.Read<object>(gameField.GetValue(_entry), "_ui");
+            MethodInfo stop = ui.GetType().GetMethod("StopForShutdown", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.IsNotNull(stop, "UIManager.StopForShutdown");
+            int subscribers = Subscribers().Length;
+            stop.Invoke(ui, null);
+            stop.Invoke(ui, null);
+            Assert.AreEqual(subscribers - 1, Subscribers().Length, "설정 패널의 구독만 사라져야 합니다.");
+
+            var before = new PresentationSnapshot(_scene);
+            Assert.IsNull(Change(RangeOption.LeftGrip));
+            Assert.IsNull(Change(RangeOption.ControllerOpacity));
+            CollectionAssert.IsEmpty(before.FindChanges());
+            CollectionAssert.AreEqual(new[] { RangeOption.LeftGrip, RangeOption.ControllerOpacity }, _unrelated);
+            Assert.IsTrue(menuRoot, "조기 차단은 실물을 해제하지 않습니다.");
+
+            _entry.Dispose();
+            yield return null;
+            yield return null;
+            Assert.IsTrue(menuRoot == null);
+            Assert.AreEqual(ScopeTeardownState.Completed, _entry.ActiveLedger.ShutdownHandle.State);
+            Assert.AreEqual(0, _entry.ActiveLedger.ShutdownHandle.Faults.Count);
         }
 
         [Test]
