@@ -210,18 +210,19 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
             FlightRaceSample before = _probe.Read();
             Assert.IsTrue(_probe.Flight.IsFlying, "비행 중에 종료해야 합니다.");
             _entry.Dispose();
-            AssertBoundary(before);
+            Assert.AreEqual(before, _probe.AtT0Start, "T0 시작 경계");
+            AssertStoppedSinceT0Start();
             return before;
         }
 
-        private void AssertBoundary(FlightRaceSample expected)
+        /// <summary>T0 시작 순간의 값이 T0 완료와 종료 반환 뒤까지 그대로인지 확인한다.</summary>
+        private void AssertStoppedSinceT0Start()
         {
             TestContext.WriteLine($"T0 시작 {_probe.AtT0Start}\nT0 완료 {_probe.AtT0Complete}\n이후 {_probe.Read()}");
             Assert.AreEqual(1, _probe.T0StartCount);
             Assert.AreEqual(1, _probe.T0CompleteCount);
-            Assert.AreEqual(expected, _probe.AtT0Start, "T0 시작 경계");
-            Assert.AreEqual(expected, _probe.AtT0Complete, "T0 완료 경계");
-            Assert.AreEqual(expected, _probe.Read(), "종료 반환 직후");
+            Assert.AreEqual(_probe.AtT0Start, _probe.AtT0Complete, "T0 완료 경계");
+            Assert.AreEqual(_probe.AtT0Start, _probe.Read(), "종료 반환 직후");
             Assert.IsFalse(_probe.Flight.IsFlying);
             Assert.IsNull(_entry.Score);
         }
@@ -282,6 +283,7 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
 
             FlightRaceSample after = _probe.Read();
             TestContext.WriteLine($"정상 {before}\n이후 {after}");
+            Assert.AreNotEqual(before, after, "표본 비교가 정상 진행을 구분해야 합니다.");
             Assert.Greater(after.FlightSeconds, before.FlightSeconds);
             Assert.AreEqual(1, after.ImpactCount);
             Assert.AreEqual(2, after.FlightNotices, "충돌과 비행 종료");
@@ -313,7 +315,7 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
             Assert.GreaterOrEqual(atT0.FlightSeconds, beforeUnload.FlightSeconds);
             Assert.AreEqual(0, atT0.ImpactCount);
             Assert.AreEqual(0, atT0.Entries);
-            AssertBoundary(atT0);
+            AssertStoppedSinceT0Start();
             yield return AssertNothingProgresses(atT0);
 
             Assert.IsTrue(ledger.ShutdownHandle.IsT0Complete);

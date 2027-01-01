@@ -161,16 +161,17 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
             yield return AssertStopped(session, _consumedAtNotification, error);
         }
 
-        private bool PressDrawPlus(bool isDisposing, out Exception error)
+        private Exception PressDrawPlus(bool isDisposing)
         {
             void HandleChange(RangeOption option) => HandleFirst(isDisposing);
             StepMenu(true, false);
             Assert.IsTrue(Game.IsSettingsOpen);
             StepMenu(false, false);
             Options.OnChanged += HandleChange;
-            error = Capture(() => StepMenu(false, true));
+            Exception error = Capture(() => StepMenu(false, true));
             Options.OnChanged -= HandleChange;
-            return _firstCalls == 1;
+            Assert.AreEqual(1, _firstCalls);
+            return error;
         }
 
         private void StepMenu(bool isMenuHeld, bool isTriggerHeld)
@@ -186,7 +187,7 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
         [UnityTest]
         public IEnumerator MenuChangeWithoutShutdown_AppliesOnceAndFinishesTheFrame()
         {
-            Assert.IsTrue(PressDrawPlus(isDisposing: false, out Exception error));
+            Exception error = PressDrawPlus(isDisposing: false);
             List<string> changes = _atNotification.FindChanges();
             string evidence = Describe(changes, error);
             TestContext.WriteLine(evidence);
@@ -202,7 +203,7 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
         public IEnumerator MenuChangeSubscriberDisposes_RestOfFrameStopsWithoutNewSession()
         {
             var session = Session;
-            Assert.IsTrue(PressDrawPlus(isDisposing: true, out Exception error));
+            Exception error = PressDrawPlus(isDisposing: true);
             yield return AssertStopped(session, _consumedAtNotification, error);
         }
     }

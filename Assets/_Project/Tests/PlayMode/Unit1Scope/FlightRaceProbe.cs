@@ -17,11 +17,11 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
         private readonly int _generation;
         private readonly ScoreSession _score;
         private readonly RangeArrows _arrows;
-        private int _flightNotices;
-        private int _arrowNotices;
-        private int _scoreNotices;
-        private int _records;
 
+        internal int FlightNotices { get; private set; }
+        internal int ArrowNotices { get; private set; }
+        internal int ScoreNotices { get; private set; }
+        internal int Records { get; private set; }
         internal ArrowFlightController Flight { get; private set; }
         internal Transform ArrowRoot { get; private set; }
         internal int T0StartCount { get; private set; }
@@ -54,9 +54,7 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
         }
 
         /// <summary>실물이 파괴된 뒤에도 보관한 관리 객체의 실제 값을 읽습니다.</summary>
-        internal FlightRaceSample Read() => new FlightRaceSample(Flight.SimulatedFlightTime, Flight.CurrentTipPosition,
-            Flight.ImpactCount, _flightNotices, _arrowNotices, _scoreNotices, _score.Shots, _records,
-            _score.Entries, _score.Total);
+        internal FlightRaceSample Read() => new FlightRaceSample(Flight, _score, this);
 
         public void Dispose()
         {
@@ -70,15 +68,15 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
             Flight.OnFlightEnded -= HandleFlightEnded;
         }
 
-        private void HandleImpact(ArrowImpactInfo impact) => _flightNotices++;
-        private void HandleFlightEnded(ArrowFlightEndInfo end) => _flightNotices++;
-        private void HandleArrowLaunched(int id, ArrowLaunchParams launch) => _arrowNotices++;
-        private void HandleArrowImpacted(int id, ArrowImpactInfo impact) => _arrowNotices++;
-        private void HandleScoreChanged() => _scoreNotices++;
+        private void HandleImpact(ArrowImpactInfo impact) => FlightNotices++;
+        private void HandleFlightEnded(ArrowFlightEndInfo end) => FlightNotices++;
+        private void HandleArrowLaunched(int id, ArrowLaunchParams launch) => ArrowNotices++;
+        private void HandleArrowImpacted(int id, ArrowImpactInfo impact) => ArrowNotices++;
+        private void HandleScoreChanged() => ScoreNotices++;
 
         private void HandleRecordInserted(ScoreSession score)
         {
-            if (ReferenceEquals(score, _score)) _records++;
+            if (ReferenceEquals(score, _score)) Records++;
         }
 
         private void HandleScopeRecord(ScopeLifecycleRecord record)

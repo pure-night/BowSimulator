@@ -1,10 +1,11 @@
-using System;
+using BowSimulator.Flight;
+using BowSimulator.Scoring;
 using UnityEngine;
 
 namespace BowSimulator.Tests.PlayMode.Unit1Scope
 {
     /// <summary>한 순간의 실제 비행 시뮬레이션 값과 통지·득점 누계입니다. 종료 경계 앞뒤를 통째로 비교합니다.</summary>
-    internal readonly struct FlightRaceSample : IEquatable<FlightRaceSample>
+    internal readonly struct FlightRaceSample
     {
         internal float FlightSeconds { get; }
         internal Vector3 TipPosition { get; }
@@ -17,30 +18,20 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
         internal int Entries { get; }
         internal int Total { get; }
 
-        internal FlightRaceSample(float flightSeconds, Vector3 tipPosition, int impactCount, int flightNotices,
-            int arrowNotices, int scoreNotices, int shots, int records, int entries, int total)
+        /// <summary>비행 실물, 점수 세션, 통지 누계에서 지금 값을 직접 읽습니다. 비교는 모든 필드의 기본 값 비교입니다.</summary>
+        internal FlightRaceSample(ArrowFlightController flight, ScoreSession score, FlightRaceProbe notices)
         {
-            FlightSeconds = flightSeconds;
-            TipPosition = tipPosition;
-            ImpactCount = impactCount;
-            FlightNotices = flightNotices;
-            ArrowNotices = arrowNotices;
-            ScoreNotices = scoreNotices;
-            Shots = shots;
-            Records = records;
-            Entries = entries;
-            Total = total;
+            FlightSeconds = flight.SimulatedFlightTime;
+            TipPosition = flight.CurrentTipPosition;
+            ImpactCount = flight.ImpactCount;
+            FlightNotices = notices.FlightNotices;
+            ArrowNotices = notices.ArrowNotices;
+            ScoreNotices = notices.ScoreNotices;
+            Shots = score.Shots;
+            Records = notices.Records;
+            Entries = score.Entries;
+            Total = score.Total;
         }
-
-        public bool Equals(FlightRaceSample other) =>
-            FlightSeconds.Equals(other.FlightSeconds) && TipPosition.Equals(other.TipPosition) &&
-            ImpactCount == other.ImpactCount && FlightNotices == other.FlightNotices &&
-            ArrowNotices == other.ArrowNotices && ScoreNotices == other.ScoreNotices &&
-            Shots == other.Shots && Records == other.Records && Entries == other.Entries && Total == other.Total;
-
-        public override bool Equals(object other) => other is FlightRaceSample sample && Equals(sample);
-
-        public override int GetHashCode() => HashCode.Combine(FlightSeconds, TipPosition, ImpactCount, Entries);
 
         public override string ToString() =>
             $"비행 {FlightSeconds:F4}s 촉 {TipPosition.ToString("F4")} 접촉 {ImpactCount} 비행통지 {FlightNotices} " +
