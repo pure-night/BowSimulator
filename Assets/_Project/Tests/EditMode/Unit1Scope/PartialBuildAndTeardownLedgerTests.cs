@@ -314,6 +314,253 @@ namespace BowSimulator.Tests.EditMode.Unit1Scope
         }
 
         [Test]
+        public void NormalT1LeaseReturnFailure_PreservesUnreturnedCount_EmitsZeroSuccess_BlocksSameKey_AndCompletesFaultedWithoutRetry()
+        {
+            const string mapKey = "T1LeaseFaultAuditMap";
+            GameObject root = TrackRoot("T1LeaseFaultRoot");
+            var ledger = new ScopeGenerationLedger(mapKey);
+            var expectedError = new InvalidOperationException("SimulatedT1LeaseReturnFailure");
+            int faultyAttempts = 0;
+            int healthyReleases = 0;
+            int faultyReleasedEvents = 0;
+            int healthyReleasedEvents = 0;
+            int lateSuccessEvents = 0;
+            int t1CompleteEvents = 0;
+
+            ScopeLifecycleTelemetry.OnRecord += record =>
+            {
+                if (record.Kind == ScopeLifecycleEventKind.LeaseReleased && record.ScopeKey == "FaultyChildLease")
+                    faultyReleasedEvents++;
+                else if (record.Kind == ScopeLifecycleEventKind.LeaseReleased && record.ScopeKey == "HealthyParentLease")
+                    healthyReleasedEvents++;
+                else if (record.Kind == ScopeLifecycleEventKind.LateLeaseReturned)
+                    lateSuccessEvents++;
+                else if (record.Kind == ScopeLifecycleEventKind.T1Complete)
+                    t1CompleteEvents++;
+            };
+
+            TrackedLeaseEntry faultyEntry = ledger.TrackAcquiredLease("FaultyChildLease", isChildLease: true, new PrefabLease(_catalog, _config, () =>
+            {
+                faultyAttempts++;
+                throw expectedError;
+            }));
+            TrackedLeaseEntry healthyEntry = ledger.TrackAcquiredLease("HealthyParentLease", isChildLease: false, new PrefabLease(_catalog, _config, () =>
+            {
+                healthyReleases++;
+            }));
+
+            MapScopeLoader.BuildMapScope(
+                ledger,
+                root.transform,
+                "MapHost_T1LeaseFault",
+                ProductionInstallerFactory.CreateMapInstallers(
+                    new MapStartupOptions(ledger.Generation, true, mapKey),
+                    _catalog,
+                    _config,
+                    null));
+
+            ShutdownCompletionHandle handle = ledger.ExecuteT0(isWholeHierarchyDestroying: false);
+            ShutdownCompletionHandle duplicate = ledger.ExecuteT0(isWholeHierarchyDestroying: false);
+
+            Assert.AreSame(handle, duplicate);
+            Assert.IsTrue(handle.IsT0Complete);
+            Assert.IsTrue(handle.IsT1Complete);
+            Assert.IsFalse(handle.IsQuitWithoutNextFrame);
+            Assert.AreEqual(ScopeTeardownState.Faulted, handle.State);
+            Assert.IsTrue(handle.CompletionTask.IsCompleted);
+            Assert.AreEqual(ScopeTeardownState.Faulted, handle.CompletionTask.Result);
+            Assert.AreEqual(1, handle.UnreturnedLeaseCount);
+            Assert.IsFalse(faultyEntry.HasReturned);
+            Assert.IsTrue(faultyEntry.HasFaulted);
+            Assert.AreSame(expectedError, faultyEntry.FaultException);
+            Assert.IsTrue(healthyEntry.HasReturned);
+            Assert.IsFalse(healthyEntry.HasFaulted);
+            Assert.AreEqual(1, faultyAttempts);
+            Assert.AreEqual(1, healthyReleases);
+            Assert.AreEqual(0, faultyReleasedEvents);
+            Assert.AreEqual(1, healthyReleasedEvents);
+            Assert.AreEqual(0, lateSuccessEvents);
+            Assert.AreEqual(1, t1CompleteEvents);
+            Assert.AreEqual(1, handle.Faults.Count);
+            Assert.AreEqual("FaultyChildLease", handle.Faults[0].ResourceId);
+            Assert.AreEqual(ledger.Generation, handle.Faults[0].Generation);
+            Assert.AreSame(expectedError, handle.Faults[0].Exception);
+            Assert.IsTrue(ScopeGenerationLedger.IsKeyBlockedByUnreturnedFault("FaultyChildLease"));
+            Assert.IsTrue(ScopeGenerationLedger.IsKeyBlockedByUnreturnedFault(mapKey));
+            Assert.Throws<InvalidOperationException>(() => new ScopeGenerationLedger(mapKey));
+        }
+
+        [Test]
+        public void PostCancelLateLeaseReturnFailure_StaysPendingUntilSettled_EmitsZeroLateSuccess_PreservesUnreturnedCount_AndFinishesFaulted()
+        {
+            const string mapKey = "LateLeaseFaultAuditMap";
+            var ledger = new ScopeGenerationLedger(mapKey);
+            var expectedError = new InvalidOperationException("SimulatedLateLeaseReturnFailure");
+            int healthyReleases = 0;
+            int lateAttempts = 0;
+            int lateSuccessEvents = 0;
+            int lateReleasedEvents = 0;
+            int healthyReleasedEvents = 0;
+            int t1CompleteEvents = 0;
+
+            ScopeLifecycleTelemetry.OnRecord += record =>
+            {
+                if (record.Kind == ScopeLifecycleEventKind.LateLeaseReturned)
+                    lateSuccessEvents++;
+                else if (record.Kind == ScopeLifecycleEventKind.LeaseReleased && record.ScopeKey == "LateFaultyLease")
+                    lateReleasedEvents++;
+                else if (record.Kind == ScopeLifecycleEventKind.LeaseReleased && record.ScopeKey == "HealthyParentLease")
+                    healthyReleasedEvents++;
+                else if (record.Kind == ScopeLifecycleEventKind.T1Complete)
+                    t1CompleteEvents++;
+            };
+
+            ledger.TrackAcquiredLease("HealthyParentLease", isChildLease: false, new PrefabLease(_catalog, _config, () => healthyReleases++));
+            var cts = new CancellationTokenSource();
+            CancellationToken token = ledger.RegisterCancellationSource(cts);
+            ledger.BeginPendingPrepare();
+
+            ShutdownCompletionHandle handle = ledger.ExecuteT0(isWholeHierarchyDestroying: false);
+
+            Assert.IsTrue(token.IsCancellationRequested);
+            Assert.IsTrue(handle.IsT0Complete);
+            Assert.IsFalse(handle.IsT1Complete);
+            Assert.IsFalse(handle.IsQuitWithoutNextFrame);
+            Assert.AreEqual(ScopeTeardownState.PendingCancellation, handle.State);
+            Assert.IsFalse(handle.CompletionTask.IsCompleted);
+            Assert.AreEqual(1, healthyReleases);
+            Assert.AreEqual(1, healthyReleasedEvents);
+            Assert.AreEqual(0, t1CompleteEvents);
+
+            var lateLease = new PrefabLease(_catalog, _config, () =>
+            {
+                lateAttempts++;
+                throw expectedError;
+            });
+            ledger.ReturnLateLease("LateFaultyLease", lateLease);
+
+            // 준비 미종료 동안은 PendingCancellation 유지, 실패분은 성공 통지 0 및 미반환 수 1 보존
+            Assert.AreEqual(ScopeTeardownState.PendingCancellation, handle.State);
+            Assert.IsFalse(handle.IsT1Complete);
+            Assert.IsFalse(handle.CompletionTask.IsCompleted);
+            Assert.AreEqual(1, handle.UnreturnedLeaseCount);
+            Assert.AreEqual(0, lateSuccessEvents);
+            Assert.AreEqual(0, lateReleasedEvents);
+
+            // 준비 종결 후 유한하게 Faulted로 끝나되 미반환 수 1과 원문을 보존하며 중복 호출에도 재시도·중복 통지 0
+            ledger.EndPendingPrepare();
+            ledger.ExecuteT0(isWholeHierarchyDestroying: false);
+            ledger.ReturnLateLease("LateFaultyLease", lateLease);
+            ledger.EndPendingPrepare();
+
+            Assert.IsTrue(handle.IsT1Complete);
+            Assert.IsFalse(handle.IsQuitWithoutNextFrame);
+            Assert.AreEqual(ScopeTeardownState.Faulted, handle.State);
+            Assert.IsTrue(handle.CompletionTask.IsCompleted);
+            Assert.AreEqual(ScopeTeardownState.Faulted, handle.CompletionTask.Result);
+            Assert.AreEqual(1, handle.UnreturnedLeaseCount);
+            Assert.AreEqual(1, lateAttempts);
+            Assert.AreEqual(1, healthyReleases);
+            Assert.AreEqual(0, lateSuccessEvents);
+            Assert.AreEqual(0, lateReleasedEvents);
+            Assert.AreEqual(1, healthyReleasedEvents);
+            Assert.AreEqual(1, t1CompleteEvents);
+            Assert.AreEqual(1, handle.Faults.Count);
+            Assert.AreEqual("LateFaultyLease", handle.Faults[0].ResourceId);
+            Assert.AreEqual(ledger.Generation, handle.Faults[0].Generation);
+            Assert.AreSame(expectedError, handle.Faults[0].Exception);
+            Assert.IsTrue(ScopeGenerationLedger.IsKeyBlockedByUnreturnedFault("LateFaultyLease"));
+            Assert.IsTrue(ScopeGenerationLedger.IsKeyBlockedByUnreturnedFault(mapKey));
+            Assert.Throws<InvalidOperationException>(() => new ScopeGenerationLedger(mapKey));
+        }
+
+        [Test]
+        public void PostCancelLateLeaseReturnSuccess_Contrast_EmitsLateSuccessOnce_ZeroUnreturned_AndCompletesCleanly()
+        {
+            const string mapKey = "LateLeaseSuccessContrastMap";
+            var ledger = new ScopeGenerationLedger(mapKey);
+            int healthyReleases = 0;
+            int lateReleases = 0;
+            int lateSuccessEvents = 0;
+            int lateReleasedEvents = 0;
+            int t1CompleteEvents = 0;
+
+            ScopeLifecycleTelemetry.OnRecord += record =>
+            {
+                if (record.Kind == ScopeLifecycleEventKind.LateLeaseReturned)
+                    lateSuccessEvents++;
+                else if (record.Kind == ScopeLifecycleEventKind.LeaseReleased && record.ScopeKey == "LateHealthyLease")
+                    lateReleasedEvents++;
+                else if (record.Kind == ScopeLifecycleEventKind.T1Complete)
+                    t1CompleteEvents++;
+            };
+
+            ledger.TrackAcquiredLease("HealthyParentLease", isChildLease: false, new PrefabLease(_catalog, _config, () => healthyReleases++));
+            ledger.BeginPendingPrepare();
+
+            ShutdownCompletionHandle handle = ledger.ExecuteT0(isWholeHierarchyDestroying: false);
+            Assert.IsFalse(handle.IsQuitWithoutNextFrame);
+            Assert.AreEqual(ScopeTeardownState.PendingCancellation, handle.State);
+            Assert.IsFalse(handle.CompletionTask.IsCompleted);
+
+            var lateLease = new PrefabLease(_catalog, _config, () => lateReleases++);
+            ledger.ReturnLateLease("LateHealthyLease", lateLease);
+            ledger.EndPendingPrepare();
+            ledger.ExecuteT0(isWholeHierarchyDestroying: false);
+            ledger.EndPendingPrepare();
+
+            Assert.IsTrue(handle.IsT1Complete);
+            Assert.AreEqual(ScopeTeardownState.Completed, handle.State);
+            Assert.IsTrue(handle.CompletionTask.IsCompleted);
+            Assert.AreEqual(ScopeTeardownState.Completed, handle.CompletionTask.Result);
+            Assert.AreEqual(0, handle.UnreturnedLeaseCount);
+            Assert.IsFalse(handle.HasFaults);
+            Assert.AreEqual(1, healthyReleases);
+            Assert.AreEqual(1, lateReleases);
+            Assert.AreEqual(1, lateSuccessEvents);
+            Assert.AreEqual(1, lateReleasedEvents);
+            Assert.AreEqual(1, t1CompleteEvents);
+            Assert.IsFalse(ScopeGenerationLedger.IsKeyBlockedByUnreturnedFault(mapKey));
+        }
+
+        [Test]
+        public void ReentrantEndPendingPrepareInsideLeaseCallback_DoesNotDuplicateLeaseReturnOrT1Complete()
+        {
+            const string mapKey = "ReentrantLeaseCallbackMap";
+            var ledger = new ScopeGenerationLedger(mapKey);
+            int childReleases = 0;
+            int parentReleases = 0;
+            int t1CompleteEvents = 0;
+
+            ScopeLifecycleTelemetry.OnRecord += record =>
+            {
+                if (record.Kind == ScopeLifecycleEventKind.T1Complete)
+                    t1CompleteEvents++;
+            };
+
+            ledger.BeginPendingPrepare();
+            ledger.TrackAcquiredLease("ChildLease", isChildLease: true, new PrefabLease(_catalog, _config, () =>
+            {
+                childReleases++;
+                ledger.ExecuteT0(isWholeHierarchyDestroying: false);
+                ledger.EndPendingPrepare();
+            }));
+            ledger.TrackAcquiredLease("ParentLease", isChildLease: false, new PrefabLease(_catalog, _config, () =>
+            {
+                parentReleases++;
+            }));
+
+            ShutdownCompletionHandle handle = ledger.ExecuteT0(isWholeHierarchyDestroying: false);
+
+            Assert.IsTrue(handle.IsT1Complete);
+            Assert.AreEqual(ScopeTeardownState.Completed, handle.State);
+            Assert.AreEqual(0, handle.UnreturnedLeaseCount);
+            Assert.AreEqual(1, childReleases);
+            Assert.AreEqual(1, parentReleases);
+            Assert.AreEqual(1, t1CompleteEvents);
+        }
+
+        [Test]
         public void StaticArchitectureGuards_EnforceVContainerBoundary_NoFrameResolve_ArityAndBoolRules()
         {
             Assembly runtimeAssembly = typeof(RangeGame).Assembly;

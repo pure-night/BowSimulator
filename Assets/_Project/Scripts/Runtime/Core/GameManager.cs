@@ -55,11 +55,12 @@ namespace BowSimulator.Core
             _isManualLocked = isManual;
 
             bool isPendingPrepareActive = false;
+            GameFlow ownedFlow = null;
             SpawnManager ownedSpawn = null;
             try
             {
                 _ledger = new ScopeGenerationLedger(MapKey);
-                _ledger.RegisterBeforeT0Hook(_ => HandleBeforeT0(ownedSpawn));
+                _ledger.RegisterBeforeT0Hook(_ => HandleBeforeT0(ownedFlow, ownedSpawn));
 
                 var loadingCts = new CancellationTokenSource();
                 CancellationToken loadingToken = _ledger.RegisterCancellationSource(loadingCts);
@@ -114,7 +115,8 @@ namespace BowSimulator.Core
 
                 // 2. §2.6 기동 계약 3번·§7.1: 스코프가 관리하는 MapGameFlowFactory로 실제 GameFlow 1개를 생성하고
                 //    모든 등록 모듈의 역할 검증·사전 설정을 수행한 즉시 외부 원장 단독 소유로 등록한다.
-                GameFlow flow = MapScopeLoader.CreateSingleExternalGameFlow(mapEntry);
+                ownedFlow = MapScopeLoader.CreateSingleExternalGameFlow(mapEntry);
+                GameFlow flowForExternalUnit = ownedFlow;
                 _ledger.RegisterExternalOwnershipUnit(isWholeHierarchyDestroying =>
                 {
                     SpawnManager spawnToDispose = ownedSpawn;
@@ -122,7 +124,7 @@ namespace BowSimulator.Core
                     _spawn = null;
                     try
                     {
-                        flow.Dispose((step, err) => _ledger.RecordFault("GameFlow", step, err));
+                        flowForExternalUnit.Dispose((step, err) => _ledger.RecordFault("GameFlow", step, err));
                     }
                     finally
                     {
@@ -135,12 +137,12 @@ namespace BowSimulator.Core
                 _spawn = ownedSpawn;
                 _ledger.TrackRuntimeRoot(ownedSpawn.Root);
                 ownedSpawn.SpawnEnvironment(lease.Config.Environment);
-                flow.Initialize(ownedSpawn);
+                ownedFlow.Initialize(ownedSpawn);
 
                 // 4. 초기 시설 A 자식 스코프 수동 Build 및 검증·게시 (비소유 핸들만 연결, 단위 1에서는 부분 폐장 미노출)
                 string openingId = $"{InitialFacilityKey}#{_ledger.Generation}";
                 var facilityDescriptor = new FacilityOpeningDescriptor(InitialFacilityKey, openingId, _ledger.Generation);
-                var facilityAssets = new FacilityNonOwningAssetsHandle(ownedSpawn.Range, flow.LiveScore);
+                var facilityAssets = new FacilityNonOwningAssetsHandle(ownedSpawn.Range, ownedFlow.LiveScore);
                 var facilityInstallers = ProductionInstallerFactory.CreateFacilityInstallers(
                     facilityDescriptor,
                     facilityAssets);
@@ -156,7 +158,7 @@ namespace BowSimulator.Core
 
                 if (_isDisposed || _ledger.IsClosingOrClosed) return;
 
-                PublishLiveGame(flow);
+                PublishLiveGame(ownedFlow);
                 SceneManager.activeSceneChanged += HandleActivation;
                 HandleActivation(default, SceneManager.GetActiveScene());
 
@@ -166,7 +168,7 @@ namespace BowSimulator.Core
                     ScopeLifecycleTelemetry.EmitPublished(
                         _ledger.Generation,
                         this,
-                        flow.LiveScore,
+                        ownedFlow.LiveScore,
                         mapEntry.Scope,
                         facilityEntry.Scope);
                 }
@@ -191,14 +193,21 @@ namespace BowSimulator.Core
             }
         }
 
-        private void HandleBeforeT0(SpawnManager ownedSpawn)
+        private void HandleBeforeT0(GameFlow ownedFlow, SpawnManager ownedSpawn)
         {
             _isDisposed = true;
             IsReady = false;
             SceneManager.activeSceneChanged -= HandleActivation;
-            ownedSpawn?.SetOutput(false, _isManualLocked);
             ClearLiveGameOnShutdown();
             _provider = null;
+            try
+            {
+                ownedFlow?.StopScoreForShutdown();
+            }
+            finally
+            {
+                ownedSpawn?.SetOutput(false, _isManualLocked);
+            }
         }
 
         private void HandleActivation(Scene previous, Scene next)

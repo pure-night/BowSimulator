@@ -28,8 +28,11 @@ namespace BowSimulator.Composition
         private int _externalUnitDisposeCount;
         private bool _hasStartedT0;
         private bool _hasStartedT1;
+        private bool _hasFinalizedT1;
         private bool _isApplicationQuitting;
+        private bool _isPlayModeAtT0Start;
         private bool _isDisposingCancellationSources;
+        private bool _isReleasingLeases;
 
         public int Generation { get; }
         public string OwnerKey { get; }
@@ -158,9 +161,29 @@ namespace BowSimulator.Composition
         public void ReturnLateLease(string resourceId, PrefabLease lease)
         {
             if (lease == null) return;
-            var entry = TrackAcquiredLease(resourceId, isChildLease: false, lease);
+            if (FindTrackedLeaseEntry(lease) != null) return;
+
+            TrackedLeaseEntry entry = TrackAcquiredLease(resourceId, isChildLease: false, lease);
             ReleaseSingleLeaseIsolated(entry, "LateLeaseReturn");
-            ScopeLifecycleTelemetry.Emit(ScopeLifecycleEventKind.LateLeaseReturned, Generation, resourceId);
+            if (_shutdownHandle != null)
+            {
+                _shutdownHandle.UpdatePendingCounts(CountAliveDestroyTargets(), CountUnreturnedLeases());
+            }
+
+            if (entry.HasReturned)
+            {
+                ScopeLifecycleTelemetry.Emit(ScopeLifecycleEventKind.LateLeaseReturned, Generation, resourceId);
+            }
+        }
+
+        private TrackedLeaseEntry FindTrackedLeaseEntry(PrefabLease lease)
+        {
+            for (int i = 0; i < _leases.Count; i++)
+            {
+                if (ReferenceEquals(_leases[i].Lease, lease))
+                    return _leases[i];
+            }
+            return null;
         }
 
         /// <summary>
@@ -200,12 +223,17 @@ namespace BowSimulator.Composition
         {
             if (_hasStartedT0)
             {
-                if (isApplicationQuitting) _isApplicationQuitting = true;
+                if (isApplicationQuitting)
+                {
+                    _isApplicationQuitting = true;
+                    TryMarkQuitUnresolvedIfPending();
+                }
                 return _shutdownHandle;
             }
 
             _hasStartedT0 = true;
             _isApplicationQuitting = isApplicationQuitting;
+            _isPlayModeAtT0Start = Application.isPlaying;
             _shutdownHandle = new ShutdownCompletionHandle(Generation);
             _shutdownHandle.TransitionState(ScopeTeardownState.ClosingT0);
 
@@ -293,6 +321,8 @@ namespace BowSimulator.Composition
             {
                 await Task.Yield();
             }
+            if (_hasFinalizedT1 || _shutdownHandle.IsT1Complete || _shutdownHandle.IsQuitWithoutNextFrame)
+                return;
             if (!HasAliveChildDestroyTargets())
             {
                 ReleaseLeasesByKind(isChildLease: true);
@@ -303,6 +333,8 @@ namespace BowSimulator.Composition
             {
                 await Task.Yield();
             }
+            if (_hasFinalizedT1 || _shutdownHandle.IsT1Complete || _shutdownHandle.IsQuitWithoutNextFrame)
+                return;
             if (!HasAliveParentDestroyTargets())
             {
                 ReleaseLeasesByKind(isChildLease: false);
@@ -310,24 +342,16 @@ namespace BowSimulator.Composition
 
             int aliveTargets = CountAliveDestroyTargets();
             int unreturnedLeases = CountUnreturnedLeases();
+            int unsettledLeases = CountUnsettledLeases();
             _shutdownHandle.UpdatePendingCounts(aliveTargets, unreturnedLeases);
 
-            // 다음 프레임이 없는 종료에서 실물이 아직 살아있거나 미반환 사용권이 남아 있으면 Completed로 꾸미지 않는다 (§7.4).
-            if (_isApplicationQuitting || !Application.isPlaying)
+            // 실제 앱 종료 또는 PlayMode 이탈로 다음 프레임이 없는 경우만 미결로 기록하고, EditMode는 앱 종료로 오인하지 않는다 (§7.4).
+            bool isQuitWithoutNextFrame = _isApplicationQuitting || (_isPlayModeAtT0Start && !Application.isPlaying);
+            if (isQuitWithoutNextFrame)
             {
-                if (aliveTargets > 0 || unreturnedLeases > 0 || _pendingPrepareCount > 0)
+                if (aliveTargets > 0 || unsettledLeases > 0 || _pendingPrepareCount > 0)
                 {
-                    if (_shutdownHandle.HasFaults)
-                    {
-                        _shutdownHandle.MarkQuitUnresolved(ScopeTeardownState.Faulted, aliveTargets, unreturnedLeases);
-                    }
-                    else
-                    {
-                        ScopeTeardownState unresolvedState = _pendingPrepareCount > 0
-                            ? ScopeTeardownState.PendingCancellation
-                            : ScopeTeardownState.PendingDeferredDestroy;
-                        _shutdownHandle.MarkQuitUnresolved(unresolvedState, aliveTargets, unreturnedLeases);
-                    }
+                    _shutdownHandle.MarkQuitUnresolved(ResolveQuitUnresolvedState(), aliveTargets, unreturnedLeases);
                     return;
                 }
             }
@@ -338,14 +362,49 @@ namespace BowSimulator.Composition
                 return;
             }
 
-            FinalizeT1(t1Ticks, t1Bytes);
+            if (aliveTargets == 0 && unsettledLeases == 0)
+            {
+                FinalizeT1(t1Ticks, t1Bytes);
+            }
+        }
+
+        private void TryMarkQuitUnresolvedIfPending()
+        {
+            if (_shutdownHandle == null || _shutdownHandle.IsT1Complete || _shutdownHandle.IsQuitWithoutNextFrame)
+                return;
+
+            int aliveTargets = CountAliveDestroyTargets();
+            int unsettledLeases = CountUnsettledLeases();
+            if (aliveTargets == 0 && _pendingPrepareCount == 0 && unsettledLeases == 0)
+                return;
+
+            _shutdownHandle.MarkQuitUnresolved(ResolveQuitUnresolvedState(), aliveTargets, CountUnreturnedLeases());
+        }
+
+        private ScopeTeardownState ResolveQuitUnresolvedState()
+        {
+            if (_shutdownHandle.HasFaults)
+                return ScopeTeardownState.Faulted;
+            return _pendingPrepareCount > 0
+                ? ScopeTeardownState.PendingCancellation
+                : ScopeTeardownState.PendingDeferredDestroy;
         }
 
         private void TryAdvanceT1AfterPendingSettled()
         {
-            // T0 완료 및 T1 시작 전에는 절대 T1 반환·완료로 조기 진입하지 않는다.
-            if (!_hasStartedT0 || _shutdownHandle == null || !_shutdownHandle.IsT0Complete || !_hasStartedT1 || _shutdownHandle.IsT1Complete)
+            // T0 완료·T1 시작 전이거나 이미 종결·앱종료 미결·사용권 반환 진행 중이면 조기 진입하지 않는다.
+            if (!_hasStartedT0 ||
+                _shutdownHandle == null ||
+                !_shutdownHandle.IsT0Complete ||
+                !_hasStartedT1 ||
+                _hasFinalizedT1 ||
+                _shutdownHandle.IsT1Complete ||
+                _shutdownHandle.IsQuitWithoutNextFrame ||
+                _isReleasingLeases)
+            {
                 return;
+            }
+
             if (_pendingPrepareCount > 0) return;
 
             if (!HasAliveChildDestroyTargets())
@@ -360,9 +419,10 @@ namespace BowSimulator.Composition
 
             int aliveTargets = CountAliveDestroyTargets();
             int unreturnedLeases = CountUnreturnedLeases();
+            int unsettledLeases = CountUnsettledLeases();
             _shutdownHandle.UpdatePendingCounts(aliveTargets, unreturnedLeases);
 
-            if (aliveTargets == 0 && unreturnedLeases == 0)
+            if (aliveTargets == 0 && unsettledLeases == 0)
             {
                 FinalizeT1(0L, 0L);
             }
@@ -370,9 +430,13 @@ namespace BowSimulator.Composition
 
         private void FinalizeT1(long t1Ticks, long t1Bytes)
         {
+            if (_hasFinalizedT1 || _shutdownHandle == null || _shutdownHandle.IsT1Complete || _shutdownHandle.IsQuitWithoutNextFrame)
+                return;
+            _hasFinalizedT1 = true;
+
             int aliveTargets = CountAliveDestroyTargets();
             int unreturnedLeases = CountUnreturnedLeases();
-            ScopeTeardownState finalState = _shutdownHandle.HasFaults
+            ScopeTeardownState finalState = (_shutdownHandle.HasFaults || unreturnedLeases > 0)
                 ? ScopeTeardownState.Faulted
                 : ScopeTeardownState.Completed;
             _shutdownHandle.MarkT1Finished(finalState, aliveTargets, unreturnedLeases);
@@ -386,18 +450,28 @@ namespace BowSimulator.Composition
 
         private void ReleaseLeasesByKind(bool isChildLease)
         {
-            for (int i = 0; i < _leases.Count; i++)
+            if (_isReleasingLeases) return;
+            _isReleasingLeases = true;
+            try
             {
-                TrackedLeaseEntry entry = _leases[i];
-                if (entry.IsChildLease != isChildLease) continue;
-                if (entry.HasReturned || entry.HasFaulted) continue;
-                ReleaseSingleLeaseIsolated(entry, isChildLease ? "T1ChildLeaseReturn" : "T1ParentLeaseReturn");
+                for (int i = 0; i < _leases.Count; i++)
+                {
+                    TrackedLeaseEntry entry = _leases[i];
+                    if (entry.IsChildLease != isChildLease) continue;
+                    if (entry.HasAttemptedReturn || entry.HasReturned || entry.HasFaulted) continue;
+                    ReleaseSingleLeaseIsolated(entry, isChildLease ? "T1ChildLeaseReturn" : "T1ParentLeaseReturn");
+                }
+            }
+            finally
+            {
+                _isReleasingLeases = false;
             }
         }
 
         private void ReleaseSingleLeaseIsolated(TrackedLeaseEntry entry, string stage)
         {
-            if (entry.HasReturned || entry.HasFaulted) return;
+            if (entry.HasAttemptedReturn || entry.HasReturned || entry.HasFaulted) return;
+            entry.MarkReturnAttempted();
             try
             {
                 entry.Lease.Dispose();
@@ -493,7 +567,17 @@ namespace BowSimulator.Composition
             int count = 0;
             for (int i = 0; i < _leases.Count; i++)
             {
-                if (!_leases[i].HasReturned && !_leases[i].HasFaulted) count++;
+                if (!_leases[i].HasReturned) count++;
+            }
+            return count;
+        }
+
+        private int CountUnsettledLeases()
+        {
+            int count = 0;
+            for (int i = 0; i < _leases.Count; i++)
+            {
+                if (!_leases[i].IsSettled) count++;
             }
             return count;
         }

@@ -57,6 +57,7 @@ namespace BowSimulator.Composition
         /// <summary>다음 프레임이 없는 앱 종료 시 실물이 아직 살아있으면 반환 완료를 꾸미지 않고 미결 상태로 기록한다 (§7.4).</summary>
         internal void MarkQuitUnresolved(ScopeTeardownState unresolvedState, int aliveTargetCount, int unreturnedLeaseCount)
         {
+            if (IsT1Complete || IsQuitWithoutNextFrame) return;
             IsQuitWithoutNextFrame = true;
             AliveTrackedTargetCount = aliveTargetCount;
             UnreturnedLeaseCount = unreturnedLeaseCount;
@@ -66,7 +67,7 @@ namespace BowSimulator.Composition
 
         internal void MarkT1Finished(ScopeTeardownState finalState, int aliveTargetCount, int unreturnedLeaseCount)
         {
-            if (IsT1Complete) return;
+            if (IsT1Complete || IsQuitWithoutNextFrame) return;
             IsT1Complete = true;
             AliveTrackedTargetCount = aliveTargetCount;
             UnreturnedLeaseCount = unreturnedLeaseCount;

@@ -41,6 +41,7 @@ namespace BowSimulator.Core
         private bool _isPaused;
         private bool _isReady;
         private bool _isDisposed;
+        private bool _hasStoppedScoreForShutdown;
         private int _disposeCount;
 
         internal bool IsManual => _isManual;
@@ -222,6 +223,17 @@ namespace BowSimulator.Core
 
         public void Save() => _save?.Save();
 
+        /// <summary>
+        /// T0 시작 시 공개 조회 해제와 함께 소유 ScoreSession의 진행 중 통지 및 후속 쓰기를 즉시 1회 차단한다(Clear 금지).
+        /// </summary>
+        internal void StopScoreForShutdown()
+        {
+            _isReady = false;
+            if (_hasStoppedScoreForShutdown) return;
+            _hasStoppedScoreForShutdown = true;
+            _score.StopForShutdown();
+        }
+
         public void Dispose() => Dispose(onStepError: null);
 
         internal void Dispose(Action<string, Exception> onStepError)
@@ -232,7 +244,7 @@ namespace BowSimulator.Core
             _disposeCount++;
 
             // T0 필수 연동: 외부 콜백 전 맵 소유 ScoreSession의 진행 중 통지 및 후속 쓰기를 정확히 1회 차단한다(Clear 금지).
-            DisposeStep("ScoreShutdownStop", () => _score.StopForShutdown(), onStepError);
+            DisposeStep("ScoreShutdownStop", StopScoreForShutdown, onStepError);
 
             // §7.3: 어느 정리가 실패해도 독립 항목을 끝까지 처리한다. Score 기록은 지우지 않는다.
             DisposeStep("Input", () => _input?.Dispose(), onStepError);
