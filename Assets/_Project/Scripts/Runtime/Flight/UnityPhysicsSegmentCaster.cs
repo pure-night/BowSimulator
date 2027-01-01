@@ -36,6 +36,12 @@ namespace BowSimulator.Flight
             int penetrationIgnoreCount,
             out ArrowSegmentHit hit)
         {
+            if (Registry.IsShutdownBlocked)
+            {
+                hit = default;
+                return false;
+            }
+
             Vector3 delta = endPoint - startPoint;
             float sqrDistance = delta.sqrMagnitude;
             if (sqrDistance < ArrowBallisticsConstants.MinValidVectorSqrMagnitude)

@@ -52,6 +52,7 @@ namespace BowSimulator.Projectiles
         private readonly Vector3[] _lastInputHandPosition = new Vector3[2];
 
         private int _nockedArrowId;
+        private bool _isShutdownBlocked;
         private bool _isDisposed;
         private Delegate _cachedArrowLaunchedKey;
         private Delegate[] _cachedArrowLaunchedList;
@@ -67,6 +68,8 @@ namespace BowSimulator.Projectiles
         public FieldArrowManager FieldManager => _fieldManager;
         public ArrowFlightConfig FlightConfig => _flightConfig;
         public ArrowRecoveryConfig RecoveryConfig => _recoveryConfig;
+        public bool IsShutdownBlocked => _isShutdownBlocked;
+        private bool IsStopped => _isDisposed || _isShutdownBlocked;
         public int NockedArrowId => _nockedArrowId;
         public int ActiveArrowCount => _activeById.Count;
         public int PooledAvailableCount => _pool.AvailableCount;
@@ -202,7 +205,7 @@ namespace BowSimulator.Projectiles
             List<GrabCandidate> candidates,
             bool cancelPull = false)
         {
-            if (_isDisposed)
+            if (IsStopped)
             {
                 return;
             }
@@ -302,7 +305,7 @@ namespace BowSimulator.Projectiles
         /// </summary>
         public void Apply(in WeaponFrameOutput frame)
         {
-            if (_isDisposed)
+            if (IsStopped)
             {
                 return;
             }
@@ -316,39 +319,40 @@ namespace BowSimulator.Projectiles
             if (frame.Shot.HasShot)
             {
                 HandleShotFired(in frame);
-                if (_isDisposed) return;
+                if (IsStopped) return;
             }
 
             // 2) 뽑기 상태 완료·종료·취소 동기화 (H12 완료 / H13 놓기 / H23 안전잠금·텔레포트)
             SyncPullResolution(HandSide.Left, in frame.LeftHand, in frame);
-            if (_isDisposed) return;
+            if (IsStopped) return;
             SyncPullResolution(HandSide.Right, in frame.RightHand, in frame);
-            if (_isDisposed) return;
+            if (IsStopped) return;
 
             // 3) 시위 걸림 해제 (H18 되찾기 또는 조준 취소·막힘·활 놓기 낙하)
             SyncNockedReleaseOrRetrieve(in frame);
-            if (_isDisposed) return;
+            if (IsStopped) return;
 
             // 4) 손 보유 화살 해제 (H9 화살통 반환 또는 H10/잠금해제 낙하)
             SyncHeldArrowRelease(HandSide.Left, in frame.LeftHand, in frame.Events);
-            if (_isDisposed) return;
+            if (IsStopped) return;
             SyncHeldArrowRelease(HandSide.Right, in frame.RightHand, in frame.Events);
-            if (_isDisposed) return;
+            if (IsStopped) return;
 
             // 5) 새 쥐기 적용 (화살통 꺼내기, 떨어진 화살 즉시 회수, 박힌 화살 뽑기 시작)
             ProcessGrabEvent(HandSide.Left, frame.Events.LeftGrabbedKind, frame.Events.LeftGrabbedTargetId, in frame.LeftHand, frame.Events.IsLeftRemoteGrab, in frame);
-            if (_isDisposed) return;
+            if (IsStopped) return;
             ProcessGrabEvent(HandSide.Right, frame.Events.RightGrabbedKind, frame.Events.RightGrabbedTargetId, in frame.RightHand, frame.Events.IsRightRemoteGrab, in frame);
-            if (_isDisposed) return;
+            if (IsStopped) return;
 
             // 6) 화살 걸기(H11) 또는 걸쇠 무기 장전(F2) 동기화
             SyncNockArrow(in frame);
-            if (_isDisposed) return;
+            if (IsStopped) return;
 
             // 7) 보유·걸림 화살 시각 위치·회전·벽 막힘 표시 갱신 (가상 손/가상 활 자세 기준)
             UpdateHeldArrowPose(HandSide.Left, in frame.LeftHand, poseDt);
             UpdateHeldArrowPose(HandSide.Right, in frame.RightHand, poseDt);
             UpdateNockedArrowPose(in frame.Weapon, poseDt);
+            if (IsStopped) return;
 
             // 8) 조준 보조 갱신 (§4.3, B3, B4)
             ArrowAimAssistOptions assistOptions = ReadAssistOptions();
@@ -370,7 +374,7 @@ namespace BowSimulator.Projectiles
         /// </summary>
         public void StepSimulation(float deltaTime)
         {
-            if (_isDisposed || deltaTime < 0f)
+            if (IsStopped || deltaTime < 0f)
             {
                 return;
             }
@@ -388,7 +392,7 @@ namespace BowSimulator.Projectiles
 
             for (int i = 0; i < _stepScratch.Count; i++)
             {
-                if (_isDisposed)
+                if (IsStopped)
                 {
                     break;
                 }
@@ -399,7 +403,7 @@ namespace BowSimulator.Projectiles
             }
 
             _stepScratch.Clear();
-            if (_isDisposed)
+            if (IsStopped)
             {
                 return;
             }
@@ -425,7 +429,7 @@ namespace BowSimulator.Projectiles
         /// </summary>
         public int FireArrowForTest(ArrowLaunchParams launchParams, bool? overrideHasAssist = null)
         {
-            if (_isDisposed)
+            if (IsStopped)
             {
                 return 0;
             }
@@ -444,7 +448,7 @@ namespace BowSimulator.Projectiles
             Vector3 initialVelocity = default,
             bool enableDropPhysics = false)
         {
-            if (_isDisposed)
+            if (IsStopped)
             {
                 return 0;
             }
@@ -457,7 +461,7 @@ namespace BowSimulator.Projectiles
                 initialVelocity,
                 enableDropPhysics);
 
-            if (_isDisposed || id <= 0)
+            if (IsStopped || id <= 0)
             {
                 return 0;
             }
@@ -483,7 +487,7 @@ namespace BowSimulator.Projectiles
             Quaternion rootRotation,
             float embedDepthMeters = 0.12f)
         {
-            if (_isDisposed)
+            if (IsStopped)
             {
                 return 0;
             }
@@ -495,7 +499,7 @@ namespace BowSimulator.Projectiles
                 embedDepthMeters,
                 instance.VisualRoot);
 
-            if (_isDisposed || id <= 0)
+            if (IsStopped || id <= 0)
             {
                 return 0;
             }
@@ -507,7 +511,7 @@ namespace BowSimulator.Projectiles
         internal bool TryGetDropped(int id, out Transform root)
         {
             root = null;
-            if (_isDisposed || !_fieldManager.TryGetArrowSnapshot(id, out var arrow) || arrow.State != FieldArrowState.Dropped)
+            if (IsStopped || !_fieldManager.TryGetArrowSnapshot(id, out var arrow) || arrow.State != FieldArrowState.Dropped)
                 return false;
             root = arrow.VisualRoot;
             return root != null;
@@ -515,7 +519,7 @@ namespace BowSimulator.Projectiles
 
         internal void ScanDropped(Core.RemoteGrab scan)
         {
-            if (_isDisposed) return;
+            if (IsStopped) return;
             foreach (var pair in _activeById)
             {
                 if (!TryGetDropped(pair.Key, out var root)) continue;
@@ -534,7 +538,7 @@ namespace BowSimulator.Projectiles
             out ArrowFlightController flightController,
             out ArrowVisual visual)
         {
-            if (!_isDisposed && _activeById.TryGetValue(arrowId, out RangeArrowInstance inst))
+            if (!IsStopped && _activeById.TryGetValue(arrowId, out RangeArrowInstance inst))
             {
                 visualRoot = inst.VisualRoot;
                 flightController = inst.FlightController;
@@ -548,14 +552,18 @@ namespace BowSimulator.Projectiles
             return false;
         }
 
-        public void Dispose()
+        /// <summary>
+        /// T0 종료 차단(CancelAllSources 전): 비행·현장·물리·발사·풀 대여·표면 등록·통지를 즉시 차단하고 실물 루트를 비활성화한다.
+        /// 실물 파괴와 설정 에셋 파괴는 <see cref="Dispose"/>의 단일 소유를 유지한다.
+        /// </summary>
+        internal void StopForShutdown()
         {
-            if (_isDisposed)
+            if (_isShutdownBlocked)
             {
                 return;
             }
 
-            _isDisposed = true;
+            _isShutdownBlocked = true;
 
             OnArrowLaunched = null;
             OnArrowImpacted = null;
@@ -574,12 +582,41 @@ namespace BowSimulator.Projectiles
             {
                 _fieldManager.OnArrowFadeUpdated -= HandleArrowFadeUpdated;
                 _fieldManager.OnArrowRemoved -= HandleArrowRemoved;
-                _fieldManager.ReleaseRecords();
+                _fieldManager.StopForShutdown();
             }
 
-            _pool?.Dispose();
-            _activeById.Clear();
+            foreach (KeyValuePair<int, RangeArrowInstance> pair in _activeById)
+            {
+                pair.Value?.StopForShutdown();
+            }
 
+            _activeById.Clear();
+            _pool?.StopForShutdown();
+            _aimAssistVisual?.StopForShutdown();
+            _surfaceBinder?.StopForShutdown();
+
+            if (_ownsImpactEffectInstance && _impactEffect != null && _impactEffect.gameObject.activeSelf)
+            {
+                _impactEffect.gameObject.SetActive(false);
+            }
+
+            if (_hostObject != null && _hostObject.activeSelf)
+            {
+                _hostObject.SetActive(false);
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_isDisposed)
+            {
+                return;
+            }
+
+            _isDisposed = true;
+            StopForShutdown();
+
+            _pool?.Dispose();
             _aimAssistVisual?.Dispose();
             _surfaceBinder?.Dispose();
 
@@ -670,7 +707,7 @@ namespace BowSimulator.Projectiles
             bool hasAssist,
             int existingTrackedId)
         {
-            if (_isDisposed || instance == null || instance.IsDisposed)
+            if (IsStopped || instance == null || instance.IsDisposed || instance.IsShutdownBlocked)
             {
                 return 0;
             }
@@ -682,7 +719,7 @@ namespace BowSimulator.Projectiles
             // 득점 티켓은 발사 순간의 촉 위치와 조준 보조 활성 여부로 발급한다 (§5.3, C2, C3).
             _scoreSession?.Launch(instance.Ticket, launchParams.TipWorldPosition, hasAssist);
 
-            if (_isDisposed || instance.IsDisposed)
+            if (IsStopped || instance.IsDisposed || instance.IsShutdownBlocked)
             {
                 return 0;
             }
@@ -695,7 +732,7 @@ namespace BowSimulator.Projectiles
             }
             else
             {
-                if (_isDisposed || instance.IsDisposed)
+                if (IsStopped || instance.IsDisposed || instance.IsShutdownBlocked)
                 {
                     return 0;
                 }
@@ -710,7 +747,7 @@ namespace BowSimulator.Projectiles
                     launchParams,
                     _flightConfig,
                     _caster);
-                if (_isDisposed || instance.IsDisposed || launchedId <= 0)
+                if (IsStopped || instance.IsDisposed || instance.IsShutdownBlocked || launchedId <= 0)
                 {
                     return 0;
                 }
@@ -718,7 +755,7 @@ namespace BowSimulator.Projectiles
                 BindActiveId(instance, launchedId);
             }
 
-            if (_isDisposed || instance.IsDisposed)
+            if (IsStopped || instance.IsDisposed || instance.IsShutdownBlocked)
             {
                 return 0;
             }
@@ -757,6 +794,7 @@ namespace BowSimulator.Projectiles
                 _pullingArrowId[idx] = 0;
                 if (_fieldManager.CompleteEmbeddedPull(pullingId, out float alignDuration))
                 {
+                    if (IsStopped) return;
                     _heldArrowId[idx] = pullingId;
                     if (_activeById.TryGetValue(pullingId, out RangeArrowInstance recovered))
                     {
@@ -812,6 +850,7 @@ namespace BowSimulator.Projectiles
                 HandSide holder = ResolveRetrievedArrowHand(in frame);
                 int holderIdx = (int)holder;
                 _fieldManager.TransitionToHeld(arrowId);
+                if (IsStopped) return;
                 _heldArrowId[holderIdx] = arrowId;
                 return;
             }
@@ -890,6 +929,7 @@ namespace BowSimulator.Projectiles
                     RangeArrowInstance inst = _pool.Rent();
                     inst.FlightController.ApplyExternalRootPose(hand.VirtualPosition, hand.VirtualRotation);
                     int arrowId = _fieldManager.RegisterHeldArrow(inst.FlightController, inst.VisualRoot);
+                    if (IsStopped || arrowId <= 0) return;
                     BindActiveId(inst, arrowId);
                     _heldArrowId[idx] = arrowId;
                     break;
@@ -913,6 +953,7 @@ namespace BowSimulator.Projectiles
                     if (_fieldManager.TryBeginGrab(targetId, hand.VirtualPosition, out FieldArrowGrabResult grabResult) &&
                         grabResult.Outcome == FieldArrowGrabOutcome.RecoveredImmediately)
                     {
+                        if (IsStopped) return;
                         _heldArrowId[idx] = grabResult.ArrowId;
                         if (_activeById.TryGetValue(grabResult.ArrowId, out RangeArrowInstance inst))
                         {
@@ -936,6 +977,7 @@ namespace BowSimulator.Projectiles
                     if (_fieldManager.TryBeginGrab(targetId, grabPos, out FieldArrowGrabResult grabResult) &&
                         grabResult.Outcome == FieldArrowGrabOutcome.StartedPullOut)
                     {
+                        if (IsStopped) return;
                         _pullingArrowId[idx] = grabResult.ArrowId;
                     }
 
@@ -979,6 +1021,7 @@ namespace BowSimulator.Projectiles
             if (candidateId > 0)
             {
                 _fieldManager.TransitionToNocked(candidateId);
+                if (IsStopped) return;
                 _nockedArrowId = candidateId;
             }
             else
@@ -988,6 +1031,7 @@ namespace BowSimulator.Projectiles
                 Quaternion nockRot = ComputeNockedArrowRotation(in frame.Weapon);
                 inst.FlightController.ApplyExternalRootPose(frame.Weapon.NockPosition, nockRot);
                 int newId = _fieldManager.RegisterNockedArrow(inst.FlightController, inst.VisualRoot);
+                if (IsStopped || newId <= 0) return;
                 BindActiveId(inst, newId);
                 _nockedArrowId = newId;
             }
@@ -1042,7 +1086,7 @@ namespace BowSimulator.Projectiles
 
         private void HandleArrowImpact(RangeArrowInstance instance, ArrowImpactInfo impact)
         {
-            if (_isDisposed || instance == null || instance.IsDisposed)
+            if (IsStopped || instance == null || instance.IsDisposed || instance.IsShutdownBlocked)
             {
                 return;
             }
@@ -1062,7 +1106,7 @@ namespace BowSimulator.Projectiles
                 }
             }
 
-            if (_isDisposed || instance.IsDisposed)
+            if (IsStopped || instance.IsDisposed || instance.IsShutdownBlocked)
             {
                 return;
             }
@@ -1073,7 +1117,7 @@ namespace BowSimulator.Projectiles
                 instance.Visual?.PlayImpactTremor();
             }
 
-            if (_isDisposed || instance.IsDisposed)
+            if (IsStopped || instance.IsDisposed || instance.IsShutdownBlocked)
             {
                 return;
             }
@@ -1081,7 +1125,7 @@ namespace BowSimulator.Projectiles
             // 3) 점수판 기록 (§5.2, §5.3, N5, N6, C1~C3)
             RecordScoreIfApplicable(instance, in impact);
 
-            if (_isDisposed || instance.IsDisposed)
+            if (IsStopped || instance.IsDisposed || instance.IsShutdownBlocked)
             {
                 return;
             }
@@ -1100,7 +1144,7 @@ namespace BowSimulator.Projectiles
             Delegate snapshotAtStart = _cachedArrowLaunchedKey;
             for (int i = 0; i < list.Length; i++)
             {
-                if (_isDisposed) return;
+                if (IsStopped) return;
                 Action<int, ArrowLaunchParams> current = OnArrowLaunched;
                 if (current == null) return;
                 Delegate target = list[i];
@@ -1125,7 +1169,7 @@ namespace BowSimulator.Projectiles
             Delegate snapshotAtStart = _cachedArrowImpactedKey;
             for (int i = 0; i < list.Length; i++)
             {
-                if (_isDisposed) return;
+                if (IsStopped) return;
                 Action<int, ArrowImpactInfo> current = OnArrowImpacted;
                 if (current == null) return;
                 Delegate target = list[i];
@@ -1141,7 +1185,7 @@ namespace BowSimulator.Projectiles
 
         private void RecordScoreIfApplicable(RangeArrowInstance instance, in ArrowImpactInfo impact)
         {
-            if (_isDisposed || _scoreSession == null || instance.Ticket == null)
+            if (IsStopped || _scoreSession == null || instance.Ticket == null)
             {
                 return;
             }
@@ -1208,7 +1252,7 @@ namespace BowSimulator.Projectiles
 
         private void HandleArrowFadeUpdated(FieldArrowFadeUpdate update)
         {
-            if (_isDisposed)
+            if (IsStopped)
             {
                 return;
             }
@@ -1221,7 +1265,7 @@ namespace BowSimulator.Projectiles
 
         private void HandleArrowRemoved(FieldArrowRemovalInfo info)
         {
-            if (_isDisposed)
+            if (IsStopped)
             {
                 return;
             }

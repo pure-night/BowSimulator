@@ -40,6 +40,7 @@ namespace BowSimulator.Core
         private bool _isManual;
         private bool _isPaused;
         private bool _isReady;
+        private bool _isShutdownBlocked;
         private bool _isDisposed;
         private bool _hasStoppedScoreForShutdown;
         private int _disposeCount;
@@ -53,12 +54,14 @@ namespace BowSimulator.Core
         public RangeArrows Arrows => _projectiles?.Arrows;
         public RangeGear Gear => _equipment?.Gear;
         public BodySlots Slots => _equipment?.Slots;
-        public bool IsSettingsOpen => _ui != null && _ui.IsOpen;
+        public bool IsSettingsOpen => CanExecuteGameplayStep() && _ui != null && _ui.IsOpen;
         public Transform MenuAnchor => _ui?.MenuAnchor;
+
+        private bool CanExecuteGameplayStep() => _isReady && !_isDisposed && !_isShutdownBlocked;
 
         private void RequireBeforeStart()
         {
-            if (_isDisposed) throw new ObjectDisposedException(nameof(GameFlow));
+            if (_isDisposed || _isShutdownBlocked) throw new ObjectDisposedException(nameof(GameFlow));
             if (_save != null) throw new InvalidOperationException("Bind before Start");
         }
 
@@ -76,7 +79,7 @@ namespace BowSimulator.Core
 
         public void Initialize(SpawnManager scene)
         {
-            if (_isDisposed) return;
+            if (_isDisposed || _isShutdownBlocked) return;
             RequireBeforeStart();
             RangeSurfaceBinder pending = null;
             try
@@ -115,6 +118,7 @@ namespace BowSimulator.Core
                 for (int i = 0; i < RangePreferences.Count; i++) HandleOption((RangeOption)i);
                 Physics.SyncTransforms();
 
+                if (_isDisposed || _isShutdownBlocked) return;
                 _isReady = true;
             }
             catch
@@ -125,20 +129,29 @@ namespace BowSimulator.Core
             }
         }
 
-        private void HandleRecall(RecallButton button) => _ui.Notify(_equipment.Recall(button));
+        private void HandleRecall(RecallButton button)
+        {
+            if (!CanExecuteGameplayStep() || _equipment == null || _ui == null) return;
+            string notice = _equipment.Recall(button);
+            if (!CanExecuteGameplayStep()) return;
+            _ui.Notify(notice);
+        }
 
         private void HandleOption(RangeOption option)
         {
+            if (_isDisposed || _isShutdownBlocked || _preferences == null) return;
             int value = _preferences[option];
-            _weapon.ApplyOption(option, value);
-            if (option == RangeOption.BodyOpacity) _equipment.SetBodyOpacity(value * 0.01f);
-            if (option == RangeOption.ControllerOpacity) _ui.SetControllerOpacity(value * 0.01f);
+            _weapon?.ApplyOption(option, value);
+            if (_isDisposed || _isShutdownBlocked) return;
+            if (option == RangeOption.BodyOpacity) _equipment?.SetBodyOpacity(value * 0.01f);
+            if (_isDisposed || _isShutdownBlocked) return;
+            if (option == RangeOption.ControllerOpacity) _ui?.SetControllerOpacity(value * 0.01f);
             // 이동·조준 보조·진동은 해당 프레임의 소비자가 같은 설정 객체에서 읽는다.
         }
 
         public void SetOutput(SpawnManager scene, bool isActive)
         {
-            if (!_isReady || _isDisposed || _isManual) return;
+            if (!CanExecuteGameplayStep() || _isManual) return;
             if (isActive && _input == null)
                 _input = new InputManager(scene.Origin, _eyes, scene.Range.StartPoint, scene.Config.Equipment);
             _input?.SetActive(isActive);
@@ -146,14 +159,15 @@ namespace BowSimulator.Core
 
         public void Tick(float deltaTime)
         {
-            if (!_isReady || _isDisposed || _isManual || _input == null || !_input.IsActive) return;
+            if (!CanExecuteGameplayStep() || _isManual || _input == null || !_input.IsActive) return;
             bool canPlay = !_isPaused && _input.CanOperateHeadset();
             if (canPlay && _input.AlignOnce()) _weapon.Session.ResetHandOrigins();
+            if (!CanExecuteGameplayStep() || !_input.IsActive) return;
             var left = _input.ReadHand(true);
             var right = _input.ReadHand(false);
             double now = Time.unscaledTimeAsDouble;
             var output = Tick(in left, in right, _input.LeftAim, _input.RightAim, canPlay, now, deltaTime);
-            if (_isReady && !_isDisposed && !_isPaused)
+            if (CanExecuteGameplayStep() && !_isPaused && _input != null && _input.IsActive)
                 _input.ApplyHaptics(in output, now, deltaTime, _preferences.HapticGain, Gear.BackMountFeedback);
         }
 
@@ -163,11 +177,12 @@ namespace BowSimulator.Core
         public WeaponFrameOutput Tick(in HandSample left, in HandSample right, Pose leftAim,
             Pose rightAim, bool canPlay, double now, float dt)
         {
-            if (!_isReady || _isDisposed) throw new InvalidOperationException("Game is not running");
+            if (!CanExecuteGameplayStep()) throw new InvalidOperationException("Game is not running");
             var eyes = new Pose(_eyes.position, _eyes.rotation);
             canPlay &= !_isPaused;
             bool isReserved = _ui.ConsumeMenuInput(in left, in right, eyes, World(leftAim),
                 World(rightAim), canPlay, out bool canRight);
+            if (!CanExecuteGameplayStep()) return default;
             var frame = WeaponFrameInput.CreateDefault(dt, now,
                 _leftBridge.ToWorld(in left, _tracking, isReserved),
                 _rightBridge.ToWorld(in right, _tracking, isReserved),
@@ -180,39 +195,51 @@ namespace BowSimulator.Core
             _travel.Sample(left.Stick, right.Stick, right.IsStickPressed,
                 _preferences[RangeOption.MoveMode], _preferences[RangeOption.TurnMode] == 1);
             var output = _weapon.StepFrame(in frame);
+            if (!CanExecuteGameplayStep()) return output;
             if (output.LeftHand.State != HandState.Empty) _leftPickup.Clear();
             if (output.RightHand.State != HandState.Empty) _rightPickup.Clear();
             _equipment.Apply(in output, dt);
+            if (!CanExecuteGameplayStep()) return output;
             _projectiles.Apply(in output);
+            if (!CanExecuteGameplayStep()) return output;
             _travel.Finish(in output, World(rightAim), canRight);
+            if (!CanExecuteGameplayStep()) return output;
             _ui.Present(in output, dt);
+            if (!CanExecuteGameplayStep()) return output;
             _save.SaveIfDue();
             return output;
         }
 
         private void Prepare(ref WeaponFrameInput frame, bool isPaused)
         {
+            if (!CanExecuteGameplayStep()) return;
             _equipment.Follow(in frame, _travel.Turn);
+            if (!CanExecuteGameplayStep()) return;
             PrepareHand(HandSide.Left, ref frame.LeftHand, _leftBridge);
+            if (!CanExecuteGameplayStep()) return;
             PrepareHand(HandSide.Right, ref frame.RightHand, _rightBridge);
+            if (!CanExecuteGameplayStep()) return;
             var session = _weapon.Session;
             bool isAllowed = !_isReserved && !isPaused && session.CanRemoveWornQuiver &&
                 !frame.RightHand.IsTeleportStartRequested;
             _leftPickup.Prepare(ref frame.LeftHand, World(_leftAim).forward, frame.CurrentTime,
                 isAllowed && session.GetHandState(HandSide.Left) == HandState.Empty);
+            if (!CanExecuteGameplayStep()) return;
             _rightPickup.Prepare(ref frame.RightHand, World(_rightAim).forward, frame.CurrentTime,
                 isAllowed && session.GetHandState(HandSide.Right) == HandState.Empty);
         }
 
         private void PrepareHand(HandSide side, ref HandFrameInput hand, HandBridge bridge)
         {
+            if (!CanExecuteGameplayStep()) return;
             _equipment.Prepare(side, ref hand, bridge.Candidates);
+            if (!CanExecuteGameplayStep()) return;
             _projectiles.Prepare(side, ref hand, bridge.Candidates, _weapon.Session.IsHandPaused(side));
         }
 
         public void SetPaused(bool isPaused)
         {
-            if (_isDisposed) return;
+            if (_isDisposed || _isShutdownBlocked) return;
             _isPaused = isPaused;
             if (!isPaused) return;
             _leftPickup?.Clear();
@@ -224,14 +251,24 @@ namespace BowSimulator.Core
         public void Save() => _save?.Save();
 
         /// <summary>
-        /// T0 시작 시 공개 조회 해제와 함께 소유 ScoreSession의 진행 중 통지 및 후속 쓰기를 즉시 1회 차단한다(Clear 금지).
+        /// T0 시작(CancelAllSources 전) 시 공개 조회 해제와 함께 점수·입력·투사체(비행/현장/풀/표면)·표면 등록부의
+        /// 진행 중 통지 및 후속 쓰기·실행을 즉시 1회 차단한다(실물 반환·파괴는 기존 Dispose 단일 소유 유지, Clear 금지).
         /// </summary>
         internal void StopScoreForShutdown()
         {
             _isReady = false;
+            _isShutdownBlocked = true;
             if (_hasStoppedScoreForShutdown) return;
             _hasStoppedScoreForShutdown = true;
-            _score.StopForShutdown();
+
+            Exception firstError = null;
+            RunShutdownStep(() => _score.StopForShutdown(), ref firstError);
+            RunShutdownStep(() => _input?.StopForShutdown(), ref firstError);
+            RunShutdownStep(() => _leftPickup?.Clear(), ref firstError);
+            RunShutdownStep(() => _rightPickup?.Clear(), ref firstError);
+            RunShutdownStep(() => _projectiles?.StopForShutdown(), ref firstError);
+            RunShutdownStep(() => _surfaces.StopForShutdown(), ref firstError);
+            if (firstError != null) throw firstError;
         }
 
         public void Dispose() => Dispose(onStepError: null);
@@ -240,6 +277,7 @@ namespace BowSimulator.Core
         {
             if (_isDisposed) return;
             _isDisposed = true;
+            _isShutdownBlocked = true;
             _isReady = false;
             _disposeCount++;
 
@@ -268,6 +306,18 @@ namespace BowSimulator.Core
             DisposeStep("Equipment", () => _equipment?.Dispose(), onStepError);
             DisposeStep("Weapon", () => _weapon?.Dispose(), onStepError);
             DisposeStep("Surfaces", () => _surfaces.Clear(), onStepError);
+        }
+
+        private static void RunShutdownStep(Action action, ref Exception firstError)
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception error)
+            {
+                firstError ??= error;
+            }
         }
 
         private static void DisposeStep(string step, Action action, Action<string, Exception> onStepError)

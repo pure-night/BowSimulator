@@ -20,10 +20,12 @@ namespace BowSimulator.Projectiles
         private readonly ArrowFlightConfig _flight;
         private readonly bool _isManual;
         private readonly Action<RangeArrowInstance, ArrowImpactInfo> _onImpact;
+        private bool _isShutdownBlocked;
         private bool _isDisposed;
 
-        public int AvailableCount => _available.Count;
-        public int TotalCount => _all.Count;
+        public int AvailableCount => _isShutdownBlocked ? 0 : _available.Count;
+        public int TotalCount => _isShutdownBlocked ? 0 : _all.Count;
+        public bool IsShutdownBlocked => _isShutdownBlocked;
 
         public PoolManager(Transform parent, RangeArrowTemplate template, ArrowVisual legacyVisual,
             UnityPhysicsSegmentCaster caster, ArrowFlightConfig flight, bool isManual,
@@ -46,14 +48,14 @@ namespace BowSimulator.Projectiles
 
         public void Prewarm(int count)
         {
-            if (_isDisposed) throw new ObjectDisposedException(nameof(PoolManager));
+            if (_isDisposed || _isShutdownBlocked) throw new ObjectDisposedException(nameof(PoolManager));
             if (count < 0) throw new ArgumentOutOfRangeException(nameof(count));
             while (_all.Count < count) _available.Push(Create());
         }
 
         public RangeArrowInstance Rent()
         {
-            if (_isDisposed) throw new ObjectDisposedException(nameof(PoolManager));
+            if (_isDisposed || _isShutdownBlocked) throw new ObjectDisposedException(nameof(PoolManager));
             var arrow = _available.Count > 0 ? _available.Pop() : Create();
             arrow.ActivateForUse();
             return arrow;
@@ -61,9 +63,28 @@ namespace BowSimulator.Projectiles
 
         public void Return(RangeArrowInstance arrow)
         {
-            if (_isDisposed || arrow == null || !arrow.IsInUse) return;
+            if (_isDisposed || _isShutdownBlocked || arrow == null || !arrow.IsInUse) return;
             arrow.ReleaseToPool();
             _available.Push(arrow);
+        }
+
+        /// <summary>
+        /// T0 종료 차단: 보관 중인 모든 화살 인스턴스의 실행·물리·잔상·무시 등록을 정지하고 풀 대여·반환을 차단한다(파괴는 Dispose 단일 소유).
+        /// </summary>
+        internal void StopForShutdown()
+        {
+            if (_isShutdownBlocked) return;
+            _isShutdownBlocked = true;
+            for (int i = 0; i < _all.Count; i++)
+            {
+                _all[i].StopForShutdown();
+            }
+
+            _available.Clear();
+            if (_root && _root.gameObject.activeSelf)
+            {
+                _root.gameObject.SetActive(false);
+            }
         }
 
         private RangeArrowInstance Create()
@@ -81,6 +102,7 @@ namespace BowSimulator.Projectiles
         {
             if (_isDisposed) return;
             _isDisposed = true;
+            StopForShutdown();
             foreach (var arrow in _all) arrow.DestroyInstance();
             _all.Clear();
             _available.Clear();

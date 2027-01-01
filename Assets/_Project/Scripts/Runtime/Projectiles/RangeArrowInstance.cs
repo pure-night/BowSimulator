@@ -26,6 +26,7 @@ namespace BowSimulator.Projectiles
         private float _blendDuration;
         private Vector3 _blendStartPosition;
         private Quaternion _blendStartRotation = Quaternion.identity;
+        private bool _isShutdownBlocked;
         private bool _isDisposed;
 
         public GameObject RootObject { get; }
@@ -37,6 +38,7 @@ namespace BowSimulator.Projectiles
 
         public int ArrowId { get; set; }
         public bool IsInUse { get; set; }
+        public bool IsShutdownBlocked => _isShutdownBlocked;
         public bool IsDisposed => _isDisposed;
 
         public RangeArrowInstance(
@@ -90,7 +92,7 @@ namespace BowSimulator.Projectiles
 
         public void StartTrail()
         {
-            if (_isDisposed || _trail == null) return;
+            if (_isDisposed || _isShutdownBlocked || _trail == null) return;
             // Launch has already placed the tip. Never join this shot to an old pose.
             ClearTrail();
             _trail.startColor = TrailColor;
@@ -100,7 +102,7 @@ namespace BowSimulator.Projectiles
 
         private void StopTrail(ArrowFlightEndInfo end)
         {
-            if (_isDisposed || _trail == null) return;
+            if (_isDisposed || _isShutdownBlocked || _trail == null) return;
             _trail.AddPosition(end.FinalTipPosition);
             _trail.emitting = false;
             _fadeRemaining = TrailSeconds;
@@ -109,7 +111,7 @@ namespace BowSimulator.Projectiles
         // Explicitly fade the newest vertex too, including when the trail is culled.
         public void FadeTrail(float dt)
         {
-            if (_isDisposed || _trail == null || _fadeRemaining <= 0f) return;
+            if (_isDisposed || _isShutdownBlocked || _trail == null || _fadeRemaining <= 0f) return;
             _fadeRemaining -= dt;
             if (_fadeRemaining <= 0f)
             {
@@ -131,7 +133,7 @@ namespace BowSimulator.Projectiles
 
         public void ActivateForUse()
         {
-            if (_isDisposed) return;
+            if (_isDisposed || _isShutdownBlocked) return;
             ClearTrail();
             IsInUse = true;
             ArrowId = 0;
@@ -146,7 +148,7 @@ namespace BowSimulator.Projectiles
 
         public void ReleaseToPool()
         {
-            if (_isDisposed) return;
+            if (_isDisposed || _isShutdownBlocked) return;
             ClearTrail();
             IsInUse = false;
             ArrowId = 0;
@@ -171,7 +173,7 @@ namespace BowSimulator.Projectiles
 
         public void StartPoseBlendFromCurrent(float durationSeconds)
         {
-            if (_isDisposed || durationSeconds <= 1e-4f || VisualRoot == null)
+            if (_isDisposed || _isShutdownBlocked || durationSeconds <= 1e-4f || VisualRoot == null)
             {
                 ClearPoseBlend();
                 return;
@@ -193,7 +195,7 @@ namespace BowSimulator.Projectiles
 
         public void ApplyTargetPose(Vector3 targetPosition, Quaternion targetRotation, float deltaTime)
         {
-            if (_isDisposed || VisualRoot == null)
+            if (_isDisposed || _isShutdownBlocked || VisualRoot == null)
             {
                 return;
             }
@@ -218,14 +220,17 @@ namespace BowSimulator.Projectiles
             }
         }
 
-        public void DestroyInstance()
+        /// <summary>
+        /// T0 종료 차단: 비행·낙하 물리·잔상·무시 등록·통지를 즉시 정지하고 시각 루트를 비활성화한다(실물 파괴는 DestroyInstance 단일 소유).
+        /// </summary>
+        public void StopForShutdown()
         {
-            if (_isDisposed)
+            if (_isShutdownBlocked)
             {
                 return;
             }
 
-            _isDisposed = true;
+            _isShutdownBlocked = true;
             IsInUse = false;
             ArrowId = 0;
             ClearPoseBlend();
@@ -248,6 +253,22 @@ namespace BowSimulator.Projectiles
                 FlightController.StopForShutdown();
             }
 
+            if (RootObject != null && RootObject.activeSelf)
+            {
+                RootObject.SetActive(false);
+            }
+        }
+
+        public void DestroyInstance()
+        {
+            if (_isDisposed)
+            {
+                return;
+            }
+
+            _isDisposed = true;
+            StopForShutdown();
+
             if (RootObject != null)
             {
                 if (RootObject.activeSelf)
@@ -261,7 +282,7 @@ namespace BowSimulator.Projectiles
 
         private void HandleAnyImpact(ArrowImpactInfo impact)
         {
-            if (_isDisposed)
+            if (_isDisposed || _isShutdownBlocked)
             {
                 return;
             }

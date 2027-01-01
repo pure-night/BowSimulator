@@ -15,12 +15,15 @@ namespace BowSimulator.Flight
         private readonly HashSet<Collider> _ignoredColliders =
             new HashSet<Collider>();
 
+        private bool _isShutdownBlocked;
+
 #if UNITY_INCLUDE_TESTS
         public static event Action<ArrowSurfaceRegistry> OnRegistryCreated;
 #endif
 
         public int SurfaceCount => _surfaceByCollider.Count;
         public int IgnoredCount => _ignoredColliders.Count;
+        public bool IsShutdownBlocked => _isShutdownBlocked;
 
         public ArrowSurfaceRegistry()
         {
@@ -31,7 +34,7 @@ namespace BowSimulator.Flight
 
         public void RegisterSurface(Collider collider, ArrowSurfaceCollider surface)
         {
-            if (collider == null || surface == null)
+            if (_isShutdownBlocked || collider == null || surface == null)
             {
                 return;
             }
@@ -54,7 +57,7 @@ namespace BowSimulator.Flight
 
         public bool TryGetSurface(Collider collider, out ArrowSurfaceCollider surface)
         {
-            if (collider == null)
+            if (_isShutdownBlocked || collider == null)
             {
                 surface = null;
                 return false;
@@ -65,7 +68,7 @@ namespace BowSimulator.Flight
 
         public void RegisterIgnored(Collider collider)
         {
-            if (collider != null)
+            if (!_isShutdownBlocked && collider != null)
             {
                 _ignoredColliders.Add(collider);
             }
@@ -81,7 +84,22 @@ namespace BowSimulator.Flight
 
         public bool IsIgnored(Collider collider)
         {
-            return collider != null && _ignoredColliders.Contains(collider);
+            return !_isShutdownBlocked && collider != null && _ignoredColliders.Contains(collider);
+        }
+
+        /// <summary>
+        /// T0 종료 차단: 표면·무시 충돌체 등록을 즉시 비우고 이후 모든 신규 등록·조회를 영구 차단한다.
+        /// </summary>
+        public void StopForShutdown()
+        {
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
+
+            _isShutdownBlocked = true;
+            _surfaceByCollider.Clear();
+            _ignoredColliders.Clear();
         }
 
         public void Clear()

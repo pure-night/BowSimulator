@@ -22,6 +22,7 @@ namespace BowSimulator.Projectiles
         private readonly ArrowSurfaceRegistry _registry;
         private readonly List<ArrowSurfaceCollider> _bound = new List<ArrowSurfaceCollider>();
         private readonly List<ArrowSurfaceCollider> _owned = new List<ArrowSurfaceCollider>();
+        private bool _isShutdownBlocked;
         private bool _isDisposed;
 
         public int BoundColliderCount { get; private set; }
@@ -48,7 +49,7 @@ namespace BowSimulator.Projectiles
 
         public void BindRange(RangeVisual range)
         {
-            if (range == null || _isDisposed)
+            if (range == null || _isDisposed || _isShutdownBlocked)
             {
                 return;
             }
@@ -106,7 +107,7 @@ namespace BowSimulator.Projectiles
 
         public bool TryGetTargetIndex(Collider hitCollider, out int targetIndex)
         {
-            if (!_isDisposed && hitCollider != null && _colliderToTargetIndex.TryGetValue(hitCollider, out targetIndex))
+            if (!_isDisposed && !_isShutdownBlocked && hitCollider != null && _colliderToTargetIndex.TryGetValue(hitCollider, out targetIndex))
             {
                 return true;
             }
@@ -186,6 +187,28 @@ namespace BowSimulator.Projectiles
             }
         }
 
+        /// <summary>
+        /// T0 종료 차단: 모든 표면 등록과 표적 매핑을 즉시 해제하고 신규 바인딩을 차단한다(컴포넌트·프리셋 파괴는 Dispose 단일 소유).
+        /// </summary>
+        internal void StopForShutdown()
+        {
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
+
+            _isShutdownBlocked = true;
+            for (int i = 0; i < _bound.Count; i++)
+            {
+                if (_bound[i]) _bound[i].Unbind();
+            }
+
+            _bound.Clear();
+            BoundColliderCount = 0;
+            _colliderToTargetIndex.Clear();
+            _colliderScratch.Clear();
+        }
+
         public void Dispose()
         {
             if (_isDisposed)
@@ -194,13 +217,10 @@ namespace BowSimulator.Projectiles
             }
 
             _isDisposed = true;
-            foreach (var surface in _bound)
-                if (surface) surface.Unbind();
+            StopForShutdown();
             foreach (var surface in _owned)
                 if (surface) UnityEngine.Object.Destroy(surface);
-            _bound.Clear();
             _owned.Clear();
-            BoundColliderCount = 0;
             foreach (KeyValuePair<ArrowSurfaceKind, ArrowSurfaceMaterialData> kvp in _materialPresets)
             {
                 if (kvp.Value != null)
@@ -210,8 +230,6 @@ namespace BowSimulator.Projectiles
             }
 
             _materialPresets.Clear();
-            _colliderToTargetIndex.Clear();
-            _colliderScratch.Clear();
         }
 
         private void CreateMaterialPresets()

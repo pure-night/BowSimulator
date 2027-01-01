@@ -32,6 +32,7 @@ namespace BowSimulator.Projectiles
         private readonly Vector3[] _ringPoints = new Vector3[RingSegments + 1];
         private Vector3[] _trajectoryArrayBuffer = new Vector3[640];
 
+        private bool _isShutdownBlocked;
         private bool _isDisposed;
 
         public bool IsReticleVisible { get; private set; }
@@ -113,7 +114,7 @@ namespace BowSimulator.Projectiles
             float arrowMassKg,
             Collider[] ignoredColliders, bool showGuide)
         {
-            if (_isDisposed)
+            if (_isDisposed || _isShutdownBlocked)
             {
                 return;
             }
@@ -284,6 +285,24 @@ namespace BowSimulator.Projectiles
             }
         }
 
+        /// <summary>
+        /// T0 종료 차단: 조준 보조 표시를 즉시 숨기고 비활성화한다(실물 파괴는 Dispose 단일 소유).
+        /// </summary>
+        internal void StopForShutdown()
+        {
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
+
+            _isShutdownBlocked = true;
+            HideAll();
+            if (_rootObject != null && _rootObject.activeSelf)
+            {
+                _rootObject.SetActive(false);
+            }
+        }
+
         public void Dispose()
         {
             if (_isDisposed)
@@ -292,7 +311,7 @@ namespace BowSimulator.Projectiles
             }
 
             _isDisposed = true;
-            HideAll();
+            StopForShutdown();
             if (_rootObject != null)
             {
                 if (_rootObject.activeSelf)

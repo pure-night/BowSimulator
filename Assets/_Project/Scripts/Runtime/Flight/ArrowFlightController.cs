@@ -78,6 +78,11 @@ namespace BowSimulator.Flight
         public void BindReferences(IArrowSegmentCaster caster, Rigidbody body, Collider[] colliders,
             Recovery.IArrowFadeTarget fadeTarget = null)
         {
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
+
             _caster = caster ?? throw new ArgumentNullException(nameof(caster));
             _dropRigidbody = body;
             _selfIgnoredColliders = colliders;
@@ -208,6 +213,11 @@ namespace BowSimulator.Flight
             bool enableDynamicRigidbodyOnDrop = true,
             bool autoDestroyOnOutOfBoundsOrTimeout = false)
         {
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
+
             EnsureInitialized();
             _flightConfig = config;
             if (visualRoot != null)

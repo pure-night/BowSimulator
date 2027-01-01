@@ -15,13 +15,14 @@ namespace BowSimulator.VR
         private readonly HandActions _left;
         private readonly HandActions _right;
         private bool _hasStartPose;
+        private bool _isShutdownBlocked;
         private bool _isDisposed;
 
         public bool IsActive { get; private set; } = true;
 
         public void SetActive(bool isActive)
         {
-            if (_isDisposed || isActive == IsActive) return;
+            if (_isDisposed || _isShutdownBlocked || isActive == IsActive) return;
             if (!isActive) StopHaptics();
             IsActive = isActive;
             _left.SetActive(isActive);
@@ -46,11 +47,11 @@ namespace BowSimulator.VR
             }
         }
 
-        public bool CanOperateHeadset() => !_isDisposed && RangeInput.CanOperateHeadset();
+        public bool CanOperateHeadset() => !_isDisposed && !_isShutdownBlocked && RangeInput.CanOperateHeadset();
 
         public bool AlignOnce()
         {
-            if (_hasStartPose) return false;
+            if (_isDisposed || _isShutdownBlocked || _hasStartPose) return false;
             _hasStartPose = true;
             Vector3 forward = Vector3.ProjectOnPlane(_eyes.forward, Vector3.up);
             if (forward.sqrMagnitude > 0.0001f)
@@ -61,10 +62,11 @@ namespace BowSimulator.VR
         }
 
         public HandSample ReadHand(bool isLeft) =>
-            _isDisposed ? HandSample.Disconnected : (isLeft ? _left : _right).Read(_equipment.GripPitchDegrees, _equipment.GripRollDegrees);
+            (_isDisposed || _isShutdownBlocked) ? HandSample.Disconnected : (isLeft ? _left : _right).Read(_equipment.GripPitchDegrees, _equipment.GripRollDegrees);
 
         public void ApplyHaptics(in WeaponFrameOutput frame, double now, float dt, float gain, HandSide? backMount)
         {
+            if (_isDisposed || _isShutdownBlocked || !IsActive) return;
             if (backMount.HasValue) _haptics.Touch(backMount.Value, now);
             var pulse = _haptics.Evaluate(in frame, now, dt, gain);
             Vibrate(true, pulse.x, dt);
@@ -73,7 +75,7 @@ namespace BowSimulator.VR
 
         public void Vibrate(bool isLeft, float amplitude, float duration)
         {
-            if (!_isDisposed && IsActive) RangeInput.Vibrate(isLeft, amplitude, duration);
+            if (!_isDisposed && !_isShutdownBlocked && IsActive) RangeInput.Vibrate(isLeft, amplitude, duration);
         }
 
         public void StopHaptics()
@@ -82,10 +84,24 @@ namespace BowSimulator.VR
             Vibrate(false, 0, 0);
         }
 
+        /// <summary>
+        /// T0 종료 차단: 진동과 양손 입력 액션 맵을 즉시 중지하고 이후 입력·진동 호출을 차단한다(액션 맵 해제는 Dispose 단일 소유).
+        /// </summary>
+        internal void StopForShutdown()
+        {
+            if (_isShutdownBlocked) return;
+            StopHaptics();
+            _isShutdownBlocked = true;
+            IsActive = false;
+            _left.SetActive(false);
+            _right.SetActive(false);
+        }
+
         public void Dispose()
         {
             if (_isDisposed) return;
-            StopHaptics();
+            if (!_isShutdownBlocked) StopHaptics();
+            _isShutdownBlocked = true;
             IsActive = false;
             _isDisposed = true;
             _left.Dispose();

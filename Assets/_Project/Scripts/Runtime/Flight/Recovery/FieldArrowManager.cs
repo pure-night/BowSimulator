@@ -84,7 +84,7 @@ namespace BowSimulator.Flight.Recovery
             get => _useManualTick;
             set
             {
-                if (_useManualTick == value)
+                if (_isShutdownBlocked || _useManualTick == value)
                 {
                     return;
                 }
@@ -208,6 +208,8 @@ namespace BowSimulator.Flight.Recovery
 
         private void OnDestroy() => ReleaseRecords();
 
+        internal void StopForShutdown() => ReleaseRecords();
+
         internal void ReleaseRecords()
         {
             _isShutdownBlocked = true;
@@ -244,6 +246,11 @@ namespace BowSimulator.Flight.Recovery
         /// </summary>
         public void Configure(ArrowRecoveryConfig config, bool useManualTick = false, bool isPooled = false)
         {
+            if (_isShutdownBlocked)
+            {
+                return;
+            }
+
             _isPooled = isPooled;
             _recoveryConfig = config;
             UseManualTick = useManualTick;
@@ -891,6 +898,19 @@ namespace BowSimulator.Flight.Recovery
 
             NotifyStateChanged(record);
 
+            if (_isShutdownBlocked)
+            {
+                result = new FieldArrowGrabResult(
+                    FieldArrowGrabOutcome.Rejected,
+                    arrowId,
+                    FieldArrowState.Removed,
+                    0f,
+                    0f,
+                    null,
+                    null);
+                return false;
+            }
+
             result = new FieldArrowGrabResult(
                 FieldArrowGrabOutcome.StartedPullOut,
                 record.ArrowId,
@@ -1003,6 +1023,20 @@ namespace BowSimulator.Flight.Recovery
                 if (isImmediateCompletion)
                 {
                     CompleteRecoveryToHeld(record);
+                    if (_isShutdownBlocked)
+                    {
+                        result = new FieldArrowPullUpdateResult(
+                            FieldArrowPullStatus.NotGrabbed,
+                            arrowId,
+                            0f,
+                            0f,
+                            0f,
+                            0f,
+                            0f,
+                            null,
+                            null);
+                        return false;
+                    }
                 }
 
                 result = new FieldArrowPullUpdateResult(
