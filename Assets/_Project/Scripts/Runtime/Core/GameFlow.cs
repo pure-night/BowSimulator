@@ -251,7 +251,7 @@ namespace BowSimulator.Core
         public void Save() => _save?.Save();
 
         /// <summary>
-        /// T0 시작(CancelAllSources 전) 시 공개 조회 해제와 함께 점수·입력·투사체(비행/현장/풀/표면)·표면 등록부의
+        /// T0 시작(CancelAllSources 전) 시 공개 조회 해제와 함께 점수·입력·무기·투사체(비행/현장/풀/표면)·표면 등록부의
         /// 진행 중 통지 및 후속 쓰기·실행을 즉시 1회 차단한다(실물 반환·파괴는 기존 Dispose 단일 소유 유지, Clear 금지).
         /// </summary>
         internal void StopScoreForShutdown()
@@ -264,6 +264,7 @@ namespace BowSimulator.Core
             Exception firstError = null;
             RunShutdownStep(() => _score.StopForShutdown(), ref firstError);
             RunShutdownStep(() => _input?.StopForShutdown(), ref firstError);
+            RunShutdownStep(() => _weapon?.StopForShutdown(), ref firstError);
             RunShutdownStep(() => _leftPickup?.Clear(), ref firstError);
             RunShutdownStep(() => _rightPickup?.Clear(), ref firstError);
             RunShutdownStep(() => _projectiles?.StopForShutdown(), ref firstError);
