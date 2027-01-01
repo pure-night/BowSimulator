@@ -20,8 +20,10 @@ namespace BowSimulator.Composition
         private readonly List<CancellationTokenSource> _cancellationSources = new List<CancellationTokenSource>(4);
         private readonly List<Transform> _trackedRoots = new List<Transform>(4);
         private readonly List<bool> _trackedRootDestroyRequested = new List<bool>(4);
+        private readonly List<int> _trackedRootDestroyRequestCounts = new List<int>(4);
         private readonly List<Component> _trackedComponents = new List<Component>(4);
         private readonly List<bool> _trackedComponentDestroyRequested = new List<bool>(4);
+        private readonly List<int> _trackedComponentDestroyRequestCounts = new List<int>(4);
 
         private TrackedScopeEntry _parentScope;
         private Action<bool> _beforeT0Action;
@@ -57,6 +59,28 @@ namespace BowSimulator.Composition
         public int ExternalTargetDestroyRequestCount => _externalTargetDestroyRequestCount;
         public int TotalDestroyRequestCount =>
             _explicitHostDestroyRequestCount + _reclaimedTargetDestroyRequestCount + _externalTargetDestroyRequestCount;
+
+        public int GetRuntimeRootDestroyRequestCount(Transform root)
+        {
+            if (ReferenceEquals(root, null)) return 0;
+            for (int i = 0; i < _trackedRoots.Count; i++)
+            {
+                if (ReferenceEquals(_trackedRoots[i], root))
+                    return _trackedRootDestroyRequestCounts[i];
+            }
+            return 0;
+        }
+
+        public int GetRuntimeComponentDestroyRequestCount(Component component)
+        {
+            if (ReferenceEquals(component, null)) return 0;
+            for (int i = 0; i < _trackedComponents.Count; i++)
+            {
+                if (ReferenceEquals(_trackedComponents[i], component))
+                    return _trackedComponentDestroyRequestCounts[i];
+            }
+            return 0;
+        }
 #endif
 
         public ScopeGenerationLedger(string ownerKey)
@@ -142,44 +166,42 @@ namespace BowSimulator.Composition
             {
                 _trackedRoots.Add(root);
                 _trackedRootDestroyRequested.Add(false);
+                _trackedRootDestroyRequestCounts.Add(0);
             }
         }
 
-        public void TrackRuntimeComponent(Component component)
+        internal void TrackRuntimeComponent(Component component)
         {
             if (component && !_trackedComponents.Contains(component))
             {
                 _trackedComponents.Add(component);
                 _trackedComponentDestroyRequested.Add(false);
+                _trackedComponentDestroyRequestCounts.Add(0);
             }
         }
 
-        public void MarkRuntimeRootDestroyRequested(Transform root)
+        internal void MarkRuntimeRootDestroyRequested(Transform root)
         {
-            if (!root) return;
+            _externalTargetDestroyRequestCount++;
+            if (ReferenceEquals(root, null)) return;
             for (int i = 0; i < _trackedRoots.Count; i++)
             {
-                if (_trackedRoots[i] != root) continue;
-                if (!_trackedRootDestroyRequested[i])
-                {
-                    _trackedRootDestroyRequested[i] = true;
-                    _externalTargetDestroyRequestCount++;
-                }
+                if (!ReferenceEquals(_trackedRoots[i], root)) continue;
+                _trackedRootDestroyRequested[i] = true;
+                _trackedRootDestroyRequestCounts[i]++;
                 return;
             }
         }
 
-        public void MarkRuntimeComponentDestroyRequested(Component component)
+        internal void MarkRuntimeComponentDestroyRequested(Component component)
         {
-            if (!component) return;
+            _externalTargetDestroyRequestCount++;
+            if (ReferenceEquals(component, null)) return;
             for (int i = 0; i < _trackedComponents.Count; i++)
             {
-                if (_trackedComponents[i] != component) continue;
-                if (!_trackedComponentDestroyRequested[i])
-                {
-                    _trackedComponentDestroyRequested[i] = true;
-                    _externalTargetDestroyRequestCount++;
-                }
+                if (!ReferenceEquals(_trackedComponents[i], component)) continue;
+                _trackedComponentDestroyRequested[i] = true;
+                _trackedComponentDestroyRequestCounts[i]++;
                 return;
             }
         }
@@ -643,6 +665,7 @@ namespace BowSimulator.Composition
                 Component component = _trackedComponents[i];
                 if (!component || !component.gameObject || !component.gameObject.scene.isLoaded) continue;
                 _trackedComponentDestroyRequested[i] = true;
+                _trackedComponentDestroyRequestCounts[i]++;
                 _reclaimedTargetDestroyRequestCount++;
                 RunIsolated(OwnerKey, "T1ReclaimComponent", () => UnityEngine.Object.Destroy(component));
             }
@@ -653,6 +676,7 @@ namespace BowSimulator.Composition
                 Transform root = _trackedRoots[i];
                 if (!root || !root.gameObject.scene.isLoaded) continue;
                 _trackedRootDestroyRequested[i] = true;
+                _trackedRootDestroyRequestCounts[i]++;
                 _reclaimedTargetDestroyRequestCount++;
                 RunIsolated(OwnerKey, "T1ReclaimRoot", () => UnityEngine.Object.Destroy(root.gameObject));
             }

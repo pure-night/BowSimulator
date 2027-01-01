@@ -44,7 +44,7 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
 
         private IEnumerator LoadActiveManualRange(ControlledLeaseProvider provider)
         {
-            void OnLoaded(Scene scene, LoadSceneMode mode)
+            void HandleSceneLoaded(Scene scene, LoadSceneMode mode)
             {
                 if (scene.name != "ForestRange") return;
                 _rangeScene = scene;
@@ -56,9 +56,9 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
                 _entry.BindProvider(provider);
             }
 
-            SceneManager.sceneLoaded += OnLoaded;
+            SceneManager.sceneLoaded += HandleSceneLoaded;
             yield return SceneManager.LoadSceneAsync(0, LoadSceneMode.Additive);
-            SceneManager.sceneLoaded -= OnLoaded;
+            SceneManager.sceneLoaded -= HandleSceneLoaded;
 
             provider.Complete(_entry);
             yield return null;
@@ -115,6 +115,8 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
             Assert.AreEqual(4, ledger.TotalDestroyRequestCount);
             Assert.AreEqual(1, ledger.ParentScope.HostDestroyRequestCount);
             Assert.AreEqual(1, ledger.ChildScopes[0].HostDestroyRequestCount);
+            Assert.AreEqual(1, ledger.GetRuntimeRootDestroyRequestCount(runtimeRoot));
+            Assert.AreEqual(1, ledger.GetRuntimeComponentDestroyRequestCount(weapon));
             Assert.AreEqual(1, provider.SuccessfulReleases);
             Assert.AreEqual(1, ledger.ExternalUnitDisposeCount);
         }
@@ -160,6 +162,8 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
             Assert.AreEqual(4, ledger.TotalDestroyRequestCount);
             Assert.AreEqual(1, ledger.ParentScope.HostDestroyRequestCount);
             Assert.AreEqual(1, ledger.ChildScopes[0].HostDestroyRequestCount);
+            Assert.AreEqual(1, ledger.GetRuntimeRootDestroyRequestCount(runtimeRoot));
+            Assert.AreEqual(1, ledger.GetRuntimeComponentDestroyRequestCount(weapon));
             Assert.AreEqual(1, provider.SuccessfulReleases);
             Assert.AreEqual(1, ledger.ExternalUnitDisposeCount);
         }
@@ -205,6 +209,8 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
             Assert.AreEqual(4, ledger.TotalDestroyRequestCount);
             Assert.AreEqual(1, ledger.ParentScope.HostDestroyRequestCount);
             Assert.AreEqual(1, ledger.ChildScopes[0].HostDestroyRequestCount);
+            Assert.AreEqual(1, ledger.GetRuntimeRootDestroyRequestCount(runtimeRoot));
+            Assert.AreEqual(1, ledger.GetRuntimeComponentDestroyRequestCount(weapon));
             Assert.AreEqual(1, provider.SuccessfulReleases);
             Assert.AreEqual(1, ledger.ExternalUnitDisposeCount);
         }
@@ -238,6 +244,8 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
             Assert.AreEqual(0, ledger.TotalDestroyRequestCount);
             Assert.AreEqual(0, ledger.ParentScope.HostDestroyRequestCount);
             Assert.AreEqual(0, ledger.ChildScopes[0].HostDestroyRequestCount);
+            Assert.AreEqual(0, ledger.GetRuntimeRootDestroyRequestCount(runtimeRoot));
+            Assert.AreEqual(0, ledger.GetRuntimeComponentDestroyRequestCount(weapon));
             Assert.AreEqual(1, provider.SuccessfulReleases);
             Assert.AreEqual(1, ledger.ExternalUnitDisposeCount);
         }
@@ -272,6 +280,8 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
             Assert.AreEqual(0, ledger.TotalDestroyRequestCount);
             Assert.AreEqual(0, ledger.ParentScope.HostDestroyRequestCount);
             Assert.AreEqual(0, ledger.ChildScopes[0].HostDestroyRequestCount);
+            Assert.AreEqual(0, ledger.GetRuntimeRootDestroyRequestCount(runtimeRoot));
+            Assert.AreEqual(0, ledger.GetRuntimeComponentDestroyRequestCount(weapon));
             Assert.AreEqual(1, provider.SuccessfulReleases);
             Assert.AreEqual(1, ledger.ExternalUnitDisposeCount);
         }
@@ -296,6 +306,8 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
             Assert.AreEqual(ScopeTeardownState.Completed, ledger.ShutdownHandle.State);
             Assert.AreEqual(0, ledger.ParentScope.HostDestroyRequestCount);
             Assert.AreEqual(1, ledger.ChildScopes[0].HostDestroyRequestCount);
+            Assert.AreEqual(1, ledger.GetRuntimeRootDestroyRequestCount(runtimeRoot));
+            Assert.AreEqual(1, ledger.GetRuntimeComponentDestroyRequestCount(weapon));
             Assert.AreEqual(0, ledger.ExplicitHostDestroyRequestCount);
             Assert.AreEqual(0, ledger.ExternalTargetDestroyRequestCount);
             Assert.AreEqual(3, ledger.ReclaimedTargetDestroyRequestCount);
@@ -324,6 +336,8 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
             Assert.AreEqual(ScopeTeardownState.Completed, ledger.ShutdownHandle.State);
             Assert.AreEqual(1, ledger.ParentScope.HostDestroyRequestCount);
             Assert.AreEqual(0, ledger.ChildScopes[0].HostDestroyRequestCount);
+            Assert.AreEqual(1, ledger.GetRuntimeRootDestroyRequestCount(runtimeRoot));
+            Assert.AreEqual(1, ledger.GetRuntimeComponentDestroyRequestCount(weapon));
             Assert.AreEqual(0, ledger.ExplicitHostDestroyRequestCount);
             Assert.AreEqual(0, ledger.ExternalTargetDestroyRequestCount);
             Assert.AreEqual(3, ledger.ReclaimedTargetDestroyRequestCount);

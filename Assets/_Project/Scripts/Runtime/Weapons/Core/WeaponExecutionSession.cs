@@ -89,8 +89,9 @@ namespace BowSimulator.Weapons
 
         /// <summary>
         /// 종료 T0 차단: 진행 중인 OnArrowFired 후속 구독자, 진행 스택 후속 쓰기, 후속 Step 및 설정 쓰기를 즉시 차단한다.
+        /// 같은 Runtime 내부 종료 소유자(WeaponManager·WeaponControllerBehaviour)에서만 호출한다.
         /// </summary>
-        public void StopForShutdown()
+        internal void StopForShutdown()
         {
             if (_isShutdownStopped)
             {

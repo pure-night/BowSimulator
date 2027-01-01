@@ -40,7 +40,7 @@ namespace BowSimulator.Composition
         public void MarkDisposed() => IsDisposed = true;
         public void MarkEngineDestroying() => IsEngineDestroying = true;
 
-        public void MarkHostDestroyRequested()
+        internal void MarkHostDestroyRequested()
         {
             HasRequestedHostDestroy = true;
             HostDestroyRequestCount++;
