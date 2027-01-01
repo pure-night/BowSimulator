@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Runtime.ExceptionServices;
 using BowSimulator.Equipment;
 using BowSimulator.Flight;
 using BowSimulator.Gear;
@@ -251,7 +253,7 @@ namespace BowSimulator.Core
         public void Save() => _save?.Save();
 
         /// <summary>
-        /// T0 시작(CancelAllSources 전) 시 공개 조회 해제와 함께 점수·입력·무기·투사체(비행/현장/풀/표면)·표면 등록부의
+        /// T0 시작(CancelAllSources 전) 시 공개 조회 해제와 함께 점수·표면 등록부·무기·UI·투사체(비행/현장/풀/표면)·픽업·입력의
         /// 진행 중 통지 및 후속 쓰기·실행을 즉시 1회 차단한다(실물 반환·파괴는 기존 Dispose 단일 소유 유지, Clear 금지).
         /// </summary>
         internal void StopScoreForShutdown()
@@ -262,14 +264,37 @@ namespace BowSimulator.Core
             _hasStoppedScoreForShutdown = true;
 
             Exception firstError = null;
-            RunShutdownStep(() => _score.StopForShutdown(), ref firstError);
-            RunShutdownStep(() => _input?.StopForShutdown(), ref firstError);
-            RunShutdownStep(() => _weapon?.StopForShutdown(), ref firstError);
-            RunShutdownStep(() => _leftPickup?.Clear(), ref firstError);
-            RunShutdownStep(() => _rightPickup?.Clear(), ref firstError);
-            RunShutdownStep(() => _projectiles?.StopForShutdown(), ref firstError);
-            RunShutdownStep(() => _surfaces.StopForShutdown(), ref firstError);
-            if (firstError != null) throw firstError;
+            List<Exception> extraErrors = null;
+
+            // 외부 재진입 가능한 부수효과(SetActive·입력 중지)보다 점수·등록·무기·UI·비행 논리 차단을 먼저 수행한다.
+            try { _score.StopForShutdown(); }
+            catch (Exception error) { RecordShutdownError(error, ref firstError, ref extraErrors); }
+
+            try { _surfaces.StopForShutdown(); }
+            catch (Exception error) { RecordShutdownError(error, ref firstError, ref extraErrors); }
+
+            try { _weapon?.StopForShutdown(); }
+            catch (Exception error) { RecordShutdownError(error, ref firstError, ref extraErrors); }
+
+            try { _ui?.StopForShutdown(); }
+            catch (Exception error) { RecordShutdownError(error, ref firstError, ref extraErrors); }
+
+            try { _projectiles?.StopForShutdown(); }
+            catch (Exception error) { RecordShutdownError(error, ref firstError, ref extraErrors); }
+
+            try { _leftPickup?.Clear(); }
+            catch (Exception error) { RecordShutdownError(error, ref firstError, ref extraErrors); }
+
+            try { _rightPickup?.Clear(); }
+            catch (Exception error) { RecordShutdownError(error, ref firstError, ref extraErrors); }
+
+            try { _input?.StopForShutdown(); }
+            catch (Exception error) { RecordShutdownError(error, ref firstError, ref extraErrors); }
+
+            if (extraErrors != null)
+                throw new AggregateException("GameFlow shutdown stop failed on multiple steps.", extraErrors);
+            if (firstError != null)
+                ExceptionDispatchInfo.Capture(firstError).Throw();
         }
 
         public void Dispose() => Dispose(onStepError: null);
@@ -309,16 +334,20 @@ namespace BowSimulator.Core
             DisposeStep("Surfaces", () => _surfaces.Clear(), onStepError);
         }
 
-        private static void RunShutdownStep(Action action, ref Exception firstError)
+        private static void RecordShutdownError(Exception error, ref Exception firstError, ref List<Exception> extraErrors)
         {
-            try
+            if (firstError == null)
             {
-                action();
+                firstError = error;
+                return;
             }
-            catch (Exception error)
+
+            if (extraErrors == null)
             {
-                firstError ??= error;
+                extraErrors = new List<Exception>(4) { firstError };
             }
+
+            extraErrors.Add(error);
         }
 
         private static void DisposeStep(string step, Action action, Action<string, Exception> onStepError)
