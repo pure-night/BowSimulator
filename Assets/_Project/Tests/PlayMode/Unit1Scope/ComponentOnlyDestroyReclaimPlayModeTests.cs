@@ -19,6 +19,7 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
         private Scene _rangeScene;
         private GameManager _entry;
         private RangePreferences _preferences;
+        private GameObject _externalWaitRoot;
 
         [SetUp]
         public void SetUp()
@@ -34,6 +35,11 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
         {
             MapScopeLoader.TestMapInstallerTransform = null;
             ScopeLifecycleTelemetry.Reset();
+            if (_externalWaitRoot)
+            {
+                Object.Destroy(_externalWaitRoot);
+                _externalWaitRoot = null;
+            }
             if (_hostScene.IsValid() && _hostScene.isLoaded)
                 SceneManager.SetActiveScene(_hostScene);
             if (_rangeScene.IsValid() && _rangeScene.isLoaded)
@@ -344,6 +350,94 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
             Assert.AreEqual(3, ledger.TotalDestroyRequestCount);
             Assert.AreEqual(1, provider.SuccessfulReleases);
             Assert.AreEqual(1, ledger.ExternalUnitDisposeCount);
+        }
+
+        private IEnumerator AssertComponentOnlyDestroyWithExternalWaitRoot(System.Func<ScopeGenerationLedger, Object> selectComponentToDestroy)
+        {
+            var provider = new ControlledLeaseProvider();
+            yield return LoadActiveManualRange(provider);
+
+            ScopeGenerationLedger ledger = _entry.ActiveLedger;
+            ScoreSession oldScore = _entry.Score;
+            GameObject mapHost = ledger.ParentScope.Host;
+            GameObject facilityHost = ledger.ChildScopes[0].Host;
+            Transform runtimeRoot = _entry.transform.Find("RuntimeRoot");
+            WeaponControllerBehaviour weapon = _entry.GetComponent<WeaponControllerBehaviour>();
+
+            _externalWaitRoot = new GameObject("ExternalTrackedWaitRoot");
+            SceneManager.MoveGameObjectToScene(_externalWaitRoot, _hostScene);
+            Transform externalWaitTransform = _externalWaitRoot.transform;
+            ledger.TrackRuntimeRoot(externalWaitTransform);
+
+            Object componentToDestroy = selectComponentToDestroy(ledger);
+            Assert.IsTrue(componentToDestroy && mapHost && facilityHost && runtimeRoot && weapon && _externalWaitRoot);
+
+            Object.Destroy(componentToDestroy);
+
+            for (int i = 0; i < MaxBoundedFrames; i++)
+            {
+                yield return null;
+                if (!mapHost && !facilityHost && !runtimeRoot && !weapon)
+                    break;
+            }
+
+            // 한 프레임 더 진행해 외부 단순 대기 대상이 임의 파괴되거나 T1이 조기 완료되지 않음을 확인한다.
+            yield return null;
+
+            Assert.IsTrue(!componentToDestroy, "Target component should be destroyed");
+            Assert.IsNotNull(ledger.ShutdownHandle);
+            Assert.IsTrue(ledger.ShutdownHandle.IsT0Complete);
+            Assert.IsTrue(oldScore.IsShutdownBlocked);
+            Assert.IsNull(RenderSettings.sun);
+            Assert.IsTrue(!mapHost && !facilityHost && !runtimeRoot && !weapon, "Owned targets should be reclaimed within bounded frames");
+            Assert.IsTrue(_externalWaitRoot != null, "External tracked wait root must NOT be destroyed by ledger reclaim");
+            Assert.IsFalse(ledger.ShutdownHandle.IsT1Complete, "T1 must wait while external tracked wait root is still alive");
+            Assert.AreEqual(ScopeTeardownState.PendingDeferredDestroy, ledger.ShutdownHandle.State);
+            Assert.AreEqual(1, ledger.ShutdownHandle.AliveTrackedTargetCount);
+            Assert.AreEqual(1, ledger.ShutdownHandle.UnreturnedLeaseCount);
+            Assert.AreEqual(0, provider.ReleaseAttempts);
+            Assert.AreEqual(0, provider.SuccessfulReleases);
+            Assert.AreEqual(0, ledger.ExplicitHostDestroyRequestCount);
+            Assert.AreEqual(0, ledger.ExternalTargetDestroyRequestCount);
+            Assert.AreEqual(4, ledger.ReclaimedTargetDestroyRequestCount);
+            Assert.AreEqual(4, ledger.TotalDestroyRequestCount);
+            Assert.AreEqual(1, ledger.ParentScope.HostDestroyRequestCount);
+            Assert.AreEqual(1, ledger.ChildScopes[0].HostDestroyRequestCount);
+            Assert.AreEqual(1, ledger.GetRuntimeRootDestroyRequestCount(runtimeRoot));
+            Assert.AreEqual(1, ledger.GetRuntimeComponentDestroyRequestCount(weapon));
+            Assert.AreEqual(0, ledger.GetRuntimeRootDestroyRequestCount(externalWaitTransform));
+
+            // 외부가 단순 대기 대상을 소멸시킨 뒤 유한 대기 내에 T1이 완료되고 사용권이 1회 반환되어야 한다.
+            Object.Destroy(_externalWaitRoot);
+            yield return WaitForT1Bounded(ledger);
+
+            Assert.IsTrue(_externalWaitRoot == null);
+            Assert.IsTrue(ledger.ShutdownHandle.IsT1Complete, "T1 did not complete within bounded frames after external wait root destroyed");
+            Assert.AreEqual(ScopeTeardownState.Completed, ledger.ShutdownHandle.State);
+            Assert.AreEqual(0, ledger.ShutdownHandle.AliveTrackedTargetCount);
+            Assert.AreEqual(0, ledger.ShutdownHandle.UnreturnedLeaseCount);
+            Assert.AreEqual(0, ledger.GetRuntimeRootDestroyRequestCount(externalWaitTransform));
+            Assert.AreEqual(1, provider.ReleaseAttempts);
+            Assert.AreEqual(1, provider.SuccessfulReleases);
+            Assert.AreEqual(1, ledger.ExternalUnitDisposeCount);
+        }
+
+        [UnityTest]
+        public IEnumerator DestroyEntryComponentOnly_WithExternalTrackedWaitRoot_KeepsLeasePendingUntilExternalDestroy()
+        {
+            yield return AssertComponentOnlyDestroyWithExternalWaitRoot(_ => _entry);
+        }
+
+        [UnityTest]
+        public IEnumerator DestroyParentScopeComponentOnly_WithExternalTrackedWaitRoot_KeepsLeasePendingUntilExternalDestroy()
+        {
+            yield return AssertComponentOnlyDestroyWithExternalWaitRoot(ledger => ledger.ParentScope.Scope);
+        }
+
+        [UnityTest]
+        public IEnumerator DestroyChildScopeComponentOnly_WithExternalTrackedWaitRoot_KeepsLeasePendingUntilExternalDestroy()
+        {
+            yield return AssertComponentOnlyDestroyWithExternalWaitRoot(ledger => ledger.ChildScopes[0].Scope);
         }
     }
 }

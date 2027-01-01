@@ -146,7 +146,7 @@ namespace BowSimulator.Core
                             ledgerForSpawn.MarkRuntimeComponentDestroyRequested(component);
                     });
                 _spawn = ownedSpawn;
-                _ledger.TrackRuntimeRoot(ownedSpawn.Root);
+                _ledger.TrackOwnedRuntimeRoot(ownedSpawn.Root);
                 ownedSpawn.SpawnEnvironment(lease.Config.Environment);
                 ownedFlow.Initialize(ownedSpawn);
 

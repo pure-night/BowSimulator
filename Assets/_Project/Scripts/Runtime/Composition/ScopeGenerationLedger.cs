@@ -19,6 +19,7 @@ namespace BowSimulator.Composition
         private readonly List<TrackedLeaseEntry> _leases = new List<TrackedLeaseEntry>(4);
         private readonly List<CancellationTokenSource> _cancellationSources = new List<CancellationTokenSource>(4);
         private readonly List<Transform> _trackedRoots = new List<Transform>(4);
+        private readonly List<bool> _isTrackedRootOwnedForEngineReclaim = new List<bool>(4);
         private readonly List<bool> _trackedRootDestroyRequested = new List<bool>(4);
         private readonly List<int> _trackedRootDestroyRequestCounts = new List<int>(4);
         private readonly List<Component> _trackedComponents = new List<Component>(4);
@@ -160,14 +161,35 @@ namespace BowSimulator.Composition
             _externalUnitDisposeAction = disposeExternalUnit;
         }
 
+        /// <summary>원장 보유 사용권에 의존하는 단순 소멸 대기 대상을 등록한다(원장이 임의로 파괴하지 않음).</summary>
         public void TrackRuntimeRoot(Transform root)
         {
-            if (root && !_trackedRoots.Contains(root))
+            TrackRuntimeRootInternal(root, isOwnedForEngineReclaim: false);
+        }
+
+        /// <summary>엔진 파괴 후 실제 잔류 시에만 원장이 회수할 자기 소유 런타임 루트를 등록한다.</summary>
+        internal void TrackOwnedRuntimeRoot(Transform root)
+        {
+            TrackRuntimeRootInternal(root, isOwnedForEngineReclaim: true);
+        }
+
+        private void TrackRuntimeRootInternal(Transform root, bool isOwnedForEngineReclaim)
+        {
+            if (!root) return;
+            for (int i = 0; i < _trackedRoots.Count; i++)
             {
-                _trackedRoots.Add(root);
-                _trackedRootDestroyRequested.Add(false);
-                _trackedRootDestroyRequestCounts.Add(0);
+                if (!ReferenceEquals(_trackedRoots[i], root)) continue;
+                if (isOwnedForEngineReclaim)
+                {
+                    _isTrackedRootOwnedForEngineReclaim[i] = true;
+                }
+                return;
             }
+
+            _trackedRoots.Add(root);
+            _isTrackedRootOwnedForEngineReclaim.Add(isOwnedForEngineReclaim);
+            _trackedRootDestroyRequested.Add(false);
+            _trackedRootDestroyRequestCounts.Add(0);
         }
 
         internal void TrackRuntimeComponent(Component component)
@@ -420,6 +442,9 @@ namespace BowSimulator.Composition
             while (HasAliveChildDestroyTargets() && Application.isPlaying && !_isApplicationQuitting)
             {
                 await Task.Yield();
+                if (_hasFinalizedT1 || _shutdownHandle.IsT1Complete || _shutdownHandle.IsQuitWithoutNextFrame)
+                    return;
+                _shutdownHandle.UpdatePendingCounts(CountAliveDestroyTargets(), CountUnreturnedLeases());
             }
             if (_hasFinalizedT1 || _shutdownHandle.IsT1Complete || _shutdownHandle.IsQuitWithoutNextFrame)
                 return;
@@ -432,6 +457,9 @@ namespace BowSimulator.Composition
             while (HasAliveParentDestroyTargets() && Application.isPlaying && !_isApplicationQuitting)
             {
                 await Task.Yield();
+                if (_hasFinalizedT1 || _shutdownHandle.IsT1Complete || _shutdownHandle.IsQuitWithoutNextFrame)
+                    return;
+                _shutdownHandle.UpdatePendingCounts(CountAliveDestroyTargets(), CountUnreturnedLeases());
             }
             if (_hasFinalizedT1 || _shutdownHandle.IsT1Complete || _shutdownHandle.IsQuitWithoutNextFrame)
                 return;
@@ -633,17 +661,10 @@ namespace BowSimulator.Composition
             for (int i = 0; i < _childScopes.Count; i++)
             {
                 TrackedScopeEntry child = _childScopes[i];
-                if (!child.HasRequestedHostDestroy && child.Host) return true;
+                if (child.IsEngineDestroying && !child.HasRequestedHostDestroy && child.Host) return true;
             }
-            if (_parentScope != null && !_parentScope.HasRequestedHostDestroy && _parentScope.Host) return true;
-            for (int i = 0; i < _trackedRoots.Count; i++)
-            {
-                if (!_trackedRootDestroyRequested[i] && _trackedRoots[i]) return true;
-            }
-            for (int i = 0; i < _trackedComponents.Count; i++)
-            {
-                if (!_trackedComponentDestroyRequested[i] && _trackedComponents[i]) return true;
-            }
+            if (_parentScope != null && _parentScope.IsEngineDestroying && !_parentScope.HasRequestedHostDestroy && _parentScope.Host)
+                return true;
             return false;
         }
 
@@ -672,7 +693,7 @@ namespace BowSimulator.Composition
 
             for (int i = 0; i < _trackedRoots.Count; i++)
             {
-                if (_trackedRootDestroyRequested[i]) continue;
+                if (!_isTrackedRootOwnedForEngineReclaim[i] || _trackedRootDestroyRequested[i]) continue;
                 Transform root = _trackedRoots[i];
                 if (!root || !root.gameObject.scene.isLoaded) continue;
                 _trackedRootDestroyRequested[i] = true;
