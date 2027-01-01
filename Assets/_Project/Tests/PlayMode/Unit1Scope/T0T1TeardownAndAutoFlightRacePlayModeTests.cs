@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Reflection;
 using System.Threading;
+using System.Threading.Tasks;
 using BowSimulator.Composition;
 using BowSimulator.Core;
 using BowSimulator.Flight;
@@ -20,6 +21,13 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
 {
     public sealed class T0T1TeardownAndAutoFlightRacePlayModeTests
     {
+        // 표적 2(20 m)의 14 m 앞에서 쏜 화살은 약 0.47초에 맞는다. 그보다 긴 같은 시간 동안 정상 대조와 경합을 모두 관찰한다.
+        private const float ShotDistance = 14f;
+        private const float ShotSpeed = 30f;
+        private const float ObservedSeconds = 1f;
+        private const float TimeoutSeconds = 10f;
+        private FlightRaceProbe _probe;
+        private GameObject _delayedRoot;
         private Scene _hostScene;
         private Scene _rangeScene;
         private GameManager _entry;
@@ -36,6 +44,9 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
         [UnityTearDown]
         public IEnumerator TearDown()
         {
+            _probe?.Dispose();
+            _probe = null;
+            if (_delayedRoot) UnityEngine.Object.Destroy(_delayedRoot);
             ScopeLifecycleTelemetry.Reset();
             if (_hostScene.IsValid() && _hostScene.isLoaded)
                 SceneManager.SetActiveScene(_hostScene);
@@ -157,104 +168,305 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
             Assert.AreEqual(1, provider.SuccessfulReleases);
         }
 
+        private static IEnumerator WaitFor(Func<bool> isDone, string subject)
+        {
+            float limit = Time.realtimeSinceStartup + TimeoutSeconds;
+            while (!isDone())
+            {
+                Assert.Less(Time.realtimeSinceStartup, limit, "대기 상한 초과: " + subject);
+                yield return null;
+            }
+        }
+
+        /// <summary>과녁으로 가는 자동 비행을 시작하고, 실제 프레임마다 시각이 느는 것을 두 번 확인한다.</summary>
+        private IEnumerator StartProgressingFlight()
+        {
+            // 로드 직후의 긴 프레임이 비행을 통째로 건너뛰지 않게 한다.
+            for (int i = 0; i < 3; i++) yield return null;
+            Transform face = _entry.GetComponentInChildren<RangeVisual>(true).GetTargetFace(2);
+            float seconds = ShotDistance / ShotSpeed;
+            Vector3 velocity = -face.forward * ShotSpeed - Physics.gravity * (0.5f * seconds);
+            _probe = new FlightRaceProbe(_entry.ActiveLedger, _entry.Score, _entry.Arrows);
+            _probe.Fire(new ArrowLaunchParams(face.position + face.forward * ShotDistance, velocity.normalized, ShotSpeed));
+            Assert.IsTrue(_entry.enabled);
+            yield return AssertFlightProgresses();
+            yield return AssertFlightProgresses();
+        }
+
+        private IEnumerator AssertFlightProgresses()
+        {
+            FlightRaceSample earlier = _probe.Read();
+            yield return WaitFor(() => _probe.Flight.SimulatedFlightTime > earlier.FlightSeconds, "자동 비행 진행");
+            FlightRaceSample later = _probe.Read();
+            Assert.IsTrue(_probe.Flight.IsFlying, later.ToString());
+            Assert.AreNotEqual(earlier.TipPosition, later.TipPosition);
+            Assert.AreEqual(0, later.ImpactCount, later.ToString());
+            Assert.AreEqual(0, later.Entries, later.ToString());
+        }
+
+        /// <summary>T0 시작·완료·반환 직후의 값이 종료 직전 값과 모두 같은지 확인한다.</summary>
+        private FlightRaceSample DisposeAndAssertBoundary()
+        {
+            FlightRaceSample before = _probe.Read();
+            Assert.IsTrue(_probe.Flight.IsFlying, "비행 중에 종료해야 합니다.");
+            _entry.Dispose();
+            AssertBoundary(before);
+            return before;
+        }
+
+        private void AssertBoundary(FlightRaceSample expected)
+        {
+            TestContext.WriteLine($"T0 시작 {_probe.AtT0Start}\nT0 완료 {_probe.AtT0Complete}\n이후 {_probe.Read()}");
+            Assert.AreEqual(1, _probe.T0StartCount);
+            Assert.AreEqual(1, _probe.T0CompleteCount);
+            Assert.AreEqual(expected, _probe.AtT0Start, "T0 시작 경계");
+            Assert.AreEqual(expected, _probe.AtT0Complete, "T0 완료 경계");
+            Assert.AreEqual(expected, _probe.Read(), "종료 반환 직후");
+            Assert.IsFalse(_probe.Flight.IsFlying);
+            Assert.IsNull(_entry.Score);
+        }
+
+        /// <summary>정상 비행이라면 맞고 기록될 시간 동안 프레임마다 값이 그대로인지 확인한다.</summary>
+        private IEnumerator AssertNothingProgresses(FlightRaceSample expected)
+        {
+            float start = Time.time;
+            int frames = 0;
+            yield return WaitFor(() =>
+            {
+                Assert.AreEqual(expected, _probe.Read(), $"T0 뒤 {frames}프레임 {Time.time - start:F3}초");
+                frames++;
+                return Time.time - start >= ObservedSeconds;
+            }, "종료 뒤 관찰");
+            Assert.Greater(frames, 2);
+            // 보관한 참조로 직접 진행을 요구해도 시각과 통지가 늘지 않는다.
+            _probe.Flight.StepFlight(0.05f);
+            Assert.AreEqual(expected, _probe.Read(), "종료 뒤 직접 진행 요청");
+            Assert.IsTrue(_probe.ArrowRoot == null);
+            TestContext.WriteLine($"종료 뒤 {frames}프레임 {Time.time - start:F3}초 불변: {_probe.Read()}");
+        }
+
+        /// <summary>GameManager.Start와 같은 규약으로 자식 사용권을 기다리고, 닫힌 뒤 오면 늦은 반환으로 처리한다.</summary>
+        private static async Task PrepareChildAsync(ScopeGenerationLedger ledger, Task<PrefabLease> preparing)
+        {
+            ledger.BeginPendingPrepare();
+            try
+            {
+                PrefabLease lease = await preparing;
+                Assert.IsTrue(ledger.IsClosingOrClosed, "이 시험의 자식 준비는 종료 뒤에만 끝납니다.");
+                ledger.ReturnLateLease("DelayedChildLease", lease);
+            }
+            catch (OperationCanceledException) { }
+            finally { ledger.EndPendingPrepare(); }
+        }
+
+        private static void AssertPendingCancellation(ScopeGenerationLedger ledger)
+        {
+            ShutdownCompletionHandle handle = ledger.ShutdownHandle;
+            Assert.IsTrue(handle.IsT0Complete);
+            Assert.IsFalse(handle.IsT1Complete);
+            Assert.AreEqual(ScopeTeardownState.PendingCancellation, handle.State);
+            Assert.AreEqual(1, ledger.PendingPrepareCount, "미종결 사유: 끝나지 않은 자식 준비");
+            Assert.IsFalse(handle.HasFaults);
+        }
+
+        [UnityTest]
+        public IEnumerator AutoFlight_WithoutTeardown_ReachesContactNotificationAndScoreWithinObservedTime()
+        {
+            yield return LoadActiveAutoRange(new ControlledLeaseProvider());
+            ScoreSession score = _entry.Score;
+            yield return StartProgressingFlight();
+            FlightRaceSample before = _probe.Read();
+
+            float start = Time.time;
+            yield return WaitFor(() => Time.time - start >= ObservedSeconds, "정상 비행 관찰");
+
+            FlightRaceSample after = _probe.Read();
+            TestContext.WriteLine($"정상 {before}\n이후 {after}");
+            Assert.Greater(after.FlightSeconds, before.FlightSeconds);
+            Assert.AreEqual(1, after.ImpactCount);
+            Assert.AreEqual(2, after.FlightNotices, "충돌과 비행 종료");
+            Assert.AreEqual(2, after.ArrowNotices, "발사와 착탄");
+            Assert.Greater(after.ScoreNotices, before.ScoreNotices);
+            Assert.AreEqual(1, after.Records);
+            Assert.AreEqual(1, after.Entries);
+            Assert.Greater(after.Total, 0);
+            Assert.AreSame(score, _entry.Score);
+            Assert.AreEqual(0, _probe.T0StartCount);
+        }
+
         [UnityTest]
         public IEnumerator AutoFlight_ForcedSceneUnload_EntersCommonT0OnceAndReturnsLeaseOnce()
         {
             var provider = new ControlledLeaseProvider();
             yield return LoadActiveAutoRange(provider);
-
-            ScoreSession oldScore = _entry.Score;
             ScopeGenerationLedger ledger = _entry.ActiveLedger;
-            StartAutoFlight(out _, out _);
+            yield return StartProgressingFlight();
+            FlightRaceSample beforeUnload = _probe.Read();
 
-            // Dispose 호출 없이 씬 강제 언로드 수행 (§7.2.4, §7.5)
-            yield return SceneManager.UnloadSceneAsync(_rangeScene);
-            yield return null;
+            // Dispose 호출 없이 씬 강제 언로드 수행 (§7.2.4, §7.5). 경계 값은 원장의 T0 기록 순간에 잡는다.
+            AsyncOperation unloading = SceneManager.UnloadSceneAsync(_rangeScene);
+            yield return WaitFor(() => unloading.isDone, "씬 언로드");
+
+            FlightRaceSample atT0 = _probe.AtT0Start;
+            TestContext.WriteLine("언로드 요청 직전 " + beforeUnload);
+            // 언로드 요청부터 파괴까지의 정상 진행만 허용하고, 경계 전에 맞은 경우는 이 경합의 증거가 아니다.
+            Assert.GreaterOrEqual(atT0.FlightSeconds, beforeUnload.FlightSeconds);
+            Assert.AreEqual(0, atT0.ImpactCount);
+            Assert.AreEqual(0, atT0.Entries);
+            AssertBoundary(atT0);
+            yield return AssertNothingProgresses(atT0);
 
             Assert.IsTrue(ledger.ShutdownHandle.IsT0Complete);
             Assert.IsTrue(ledger.ShutdownHandle.IsT1Complete);
             Assert.AreEqual(ScopeTeardownState.Completed, ledger.ShutdownHandle.State);
+            Assert.AreEqual(0, ledger.ShutdownHandle.UnreturnedLeaseCount);
             Assert.AreEqual(1, ledger.ExternalUnitDisposeCount);
-            Assert.AreEqual(0, oldScore.Entries);
+            Assert.AreEqual(1, provider.ReleaseAttempts);
             Assert.AreEqual(1, provider.SuccessfulReleases);
             Assert.IsNull(RenderSettings.sun);
         }
 
         [UnityTest]
-        public IEnumerator AutoFlight_DelayedChildPrepare_T0StopsFlightImmediatelyAndKeepsPendingUntilLateLeaseReturns()
+        public IEnumerator AutoFlight_DelayedChildPrepare_StopsFlightInT0AndStaysPendingUntilPrepareEnds()
         {
-            var parentProvider = new ControlledLeaseProvider();
-            yield return LoadActiveAutoRange(parentProvider);
-
-            ScoreSession oldScore = _entry.Score;
+            var provider = new ControlledLeaseProvider();
+            yield return LoadActiveAutoRange(provider);
             ScopeGenerationLedger ledger = _entry.ActiveLedger;
-            StartAutoFlight(out Transform arrowRoot, out ArrowFlightController flight);
+            yield return StartProgressingFlight();
 
-            // 자동 비행 중 자식 준비 작업 지연 상태 주입
-            var childCts = new CancellationTokenSource();
-            CancellationToken childToken = ledger.RegisterCancellationSource(childCts);
-            ledger.BeginPendingPrepare();
+            var childSource = new TaskCompletionSource<PrefabLease>();
+            CancellationToken childToken = ledger.RegisterCancellationSource(new CancellationTokenSource());
+            Task preparing = PrepareChildAsync(ledger, childSource.Task);
+            // 양성 대조: 자식 준비가 지연되는 것만으로는 비행이 멈추지 않는다.
+            yield return AssertFlightProgresses();
 
-            _entry.Dispose();
-            float flightTimeAtT0 = flight.SimulatedFlightTime;
-
-            Assert.IsTrue(ledger.ShutdownHandle.IsT0Complete);
+            FlightRaceSample atT0 = DisposeAndAssertBoundary();
             Assert.IsTrue(childToken.IsCancellationRequested);
-            Assert.IsFalse(arrowRoot.gameObject.activeSelf);
-            Assert.IsNull(_entry.Score);
-            Assert.AreEqual(ScopeTeardownState.PendingCancellation, ledger.ShutdownHandle.State);
+            AssertPendingCancellation(ledger);
+            yield return AssertNothingProgresses(atT0);
 
-            yield return null;
-            yield return null;
+            // 준비가 끝나지 않은 사유가 그대로 남고, 공용 사용권은 이미 한 번만 돌아왔다.
+            AssertPendingCancellation(ledger);
+            Assert.AreEqual(0, ledger.ShutdownHandle.UnreturnedLeaseCount);
+            Assert.AreEqual(1, provider.SuccessfulReleases);
 
-            // T0 이후 비행 증가·지연 기록 0, 아직 취소 미확정 상태 유지
-            Assert.IsTrue(arrowRoot == null);
-            Assert.AreEqual(0, oldScore.Entries);
-            Assert.AreEqual(ScopeTeardownState.PendingCancellation, ledger.ShutdownHandle.State);
-            Assert.IsFalse(ledger.ShutdownHandle.IsT1Complete);
-            Assert.AreEqual(1, parentProvider.SuccessfulReleases);
-            Assert.AreEqual(flightTimeAtT0, flightTimeAtT0);
-
-            // 늦게 도착한 자식 사용권 1회 반환 후 T1 최종 완료
-            int lateChildReleases = 0;
-            var lateChildLease = new PrefabLease(_entry.Catalog, _entry.Config, () => lateChildReleases++);
-            ledger.ReturnLateLease("DelayedChildLease", lateChildLease);
-            ledger.EndPendingPrepare();
-
-            Assert.AreEqual(1, lateChildReleases);
+            childSource.SetCanceled();
+            yield return WaitFor(() => preparing.IsCompleted, "자식 준비 취소");
+            Assert.IsNull(preparing.Exception);
+            Assert.AreEqual(1, ledger.Leases.Count, "취소된 자식은 사용권을 얻지 않는다.");
             Assert.IsTrue(ledger.ShutdownHandle.IsT1Complete);
             Assert.AreEqual(ScopeTeardownState.Completed, ledger.ShutdownHandle.State);
+            Assert.AreEqual(1, provider.ReleaseAttempts);
+            Assert.AreEqual(atT0, _probe.Read());
+        }
+
+        [UnityTest]
+        public IEnumerator AutoFlight_LateChildSuccess_ReturnsOnlyItsLeaseOnceWithoutResumingFlight()
+        {
+            var provider = new ControlledLeaseProvider();
+            yield return LoadActiveAutoRange(provider);
+            ScopeGenerationLedger ledger = _entry.ActiveLedger;
+            RangePrefabCatalog catalog = _entry.Catalog;
+            RangeGameConfig config = _entry.Config;
+            yield return StartProgressingFlight();
+
+            var childSource = new TaskCompletionSource<PrefabLease>();
+            CancellationToken childToken = ledger.RegisterCancellationSource(new CancellationTokenSource());
+            Task preparing = PrepareChildAsync(ledger, childSource.Task);
+            yield return AssertFlightProgresses();
+
+            FlightRaceSample atT0 = DisposeAndAssertBoundary();
+            Assert.IsTrue(childToken.IsCancellationRequested);
+            yield return null;
+            yield return null;
+            AssertPendingCancellation(ledger);
+            Assert.AreEqual(1, provider.SuccessfulReleases);
+
+            // 정상 비행이라면 아직 날고 있을 때 자식 준비가 뒤늦게 성공한다.
+            int childReleases = 0;
+            childSource.SetResult(new PrefabLease(catalog, config, () => childReleases++));
+            yield return WaitFor(() => preparing.IsCompleted, "자식 준비의 늦은 성공");
+            Assert.IsNull(preparing.Exception);
+            Assert.AreEqual(1, childReleases);
+            Assert.AreEqual(2, ledger.Leases.Count);
+            Assert.AreEqual("DelayedChildLease", ledger.Leases[1].ResourceId);
+            Assert.AreEqual(1, ledger.Leases[1].ReturnAttemptCount);
+            Assert.IsTrue(ledger.ShutdownHandle.IsT1Complete);
+            Assert.AreEqual(ScopeTeardownState.Completed, ledger.ShutdownHandle.State);
+            Assert.AreEqual(0, ledger.ShutdownHandle.UnreturnedLeaseCount);
+
+            yield return AssertNothingProgresses(atT0);
+            Assert.AreEqual(1, childReleases);
+            Assert.AreEqual(1, provider.ReleaseAttempts);
+        }
+
+        [UnityTest]
+        public IEnumerator AutoFlight_DelayedProviderReturn_KeepsUnreturnedReasonAndFlightStopped()
+        {
+            var provider = new ControlledLeaseProvider();
+            yield return LoadActiveAutoRange(provider);
+            ScopeGenerationLedger ledger = _entry.ActiveLedger;
+            yield return StartProgressingFlight();
+
+            // 같은 사용권에 의존하는 실물 하나의 소멸이 늦어 공급자 반환이 미뤄지는 상황이다.
+            _delayedRoot = new GameObject("DelayedReturnRoot");
+            SceneManager.MoveGameObjectToScene(_delayedRoot, _hostScene);
+            ledger.TrackRuntimeRoot(_delayedRoot.transform);
+
+            FlightRaceSample atT0 = DisposeAndAssertBoundary();
+            Assert.AreEqual(0, provider.ReleaseAttempts);
+            yield return AssertNothingProgresses(atT0);
+
+            ShutdownCompletionHandle handle = ledger.ShutdownHandle;
+            TrackedLeaseEntry lease = ledger.Leases[0];
+            Assert.IsFalse(handle.IsT1Complete);
+            Assert.AreEqual(ScopeTeardownState.PendingDeferredDestroy, handle.State, "미반환 사유: 소멸 대기");
+            Assert.AreEqual(1, handle.UnreturnedLeaseCount);
+            Assert.AreEqual("MapLease", lease.ResourceId);
+            Assert.IsFalse(lease.HasAttemptedReturn);
+            Assert.IsFalse(handle.HasFaults);
+            Assert.AreEqual(0, provider.ReleaseAttempts);
+            Assert.IsTrue(ledger.ParentScope.Host == null, "남은 실물은 지연시킨 하나뿐이어야 합니다.");
+            Assert.IsTrue(ledger.ChildScopes[0].Host == null, "남은 실물은 지연시킨 하나뿐이어야 합니다.");
+
+            UnityEngine.Object.Destroy(_delayedRoot);
+            yield return WaitFor(() => handle.IsT1Complete, "지연된 공급자 반환");
+            Assert.AreEqual(ScopeTeardownState.Completed, handle.State);
+            Assert.AreEqual(0, handle.UnreturnedLeaseCount);
+            Assert.AreEqual(1, provider.ReleaseAttempts);
+            Assert.AreEqual(1, provider.SuccessfulReleases);
+            Assert.AreEqual(atT0, _probe.Read());
         }
 
         [UnityTest]
         public IEnumerator AutoFlight_ProviderReturnFailure_T0StopsGame_IsolatesFault_AndBlocksReopen()
         {
-            var faultyProvider = new ControlledLeaseProvider(() =>
-                throw new InvalidOperationException("SimulatedProviderReturnFault"));
+            var failure = new InvalidOperationException("SimulatedProviderReturnFault");
+            var faultyProvider = new ControlledLeaseProvider(() => throw failure);
             yield return LoadActiveAutoRange(faultyProvider);
-
-            ScoreSession oldScore = _entry.Score;
             ScopeGenerationLedger ledger = _entry.ActiveLedger;
-            StartAutoFlight(out Transform arrowRoot, out _);
+            yield return StartProgressingFlight();
 
-            _entry.Dispose();
-
+            FlightRaceSample atT0 = DisposeAndAssertBoundary();
             Assert.IsTrue(ledger.ShutdownHandle.IsT0Complete);
             Assert.IsFalse(_entry.IsReady);
-            Assert.IsNull(_entry.Score);
-            Assert.IsFalse(arrowRoot.gameObject.activeSelf);
+            Assert.IsFalse(_probe.ArrowRoot.gameObject.activeSelf);
             Assert.IsNull(RenderSettings.sun);
+            Assert.AreEqual(0, faultyProvider.ReleaseAttempts);
 
-            yield return null;
-            yield return null;
-
-            Assert.IsTrue(arrowRoot == null);
-            Assert.AreEqual(0, oldScore.Entries);
+            yield return AssertNothingProgresses(atT0);
             Assert.IsTrue(ledger.ShutdownHandle.IsT1Complete);
+
+            TrackedLeaseEntry lease = ledger.Leases[0];
             Assert.AreEqual(ScopeTeardownState.Faulted, ledger.ShutdownHandle.State);
+            Assert.AreEqual(1, ledger.ShutdownHandle.UnreturnedLeaseCount);
             Assert.AreEqual(1, ledger.ShutdownHandle.Faults.Count);
-            StringAssert.Contains("SimulatedProviderReturnFault", ledger.ShutdownHandle.Faults[0].Exception.Message);
+            Assert.AreEqual("MapLease", ledger.ShutdownHandle.Faults[0].ResourceId);
+            Assert.AreSame(failure, ledger.ShutdownHandle.Faults[0].Exception, "미반환 사유 원문");
+            Assert.AreSame(failure, lease.FaultException);
+            Assert.IsFalse(lease.HasReturned);
             Assert.AreEqual(1, faultyProvider.ReleaseAttempts);
+            Assert.AreEqual(0, faultyProvider.SuccessfulReleases);
             Assert.IsFalse(_entry.IsReady);
             Assert.IsTrue(ScopeGenerationLedger.IsKeyBlockedByUnreturnedFault("ForestRange"));
         }
@@ -264,33 +476,35 @@ namespace BowSimulator.Tests.PlayMode.Unit1Scope
         {
             var provider = new ControlledLeaseProvider();
             yield return LoadActiveAutoRange(provider);
-
-            ScoreSession oldScore = _entry.Score;
             ScopeGenerationLedger ledger = _entry.ActiveLedger;
             TrackedScopeEntry facilityEntry = ledger.ChildScopes[0];
             var openingHandle = (FacilityOpeningHandle)facilityEntry.Scope.Container.Resolve<IFacilityOpeningHandle>();
-
-            StartAutoFlight(out Transform arrowRoot, out _);
+            yield return StartProgressingFlight();
 
             // A가 이미 닫히는 도중 전체 맵 종료가 합류하는 경합 (§5.2, §7.5)
+            FlightRaceSample beforeClosing = _probe.Read();
             ledger.CloseChildScopeSync(facilityEntry);
             Assert.IsTrue(facilityEntry.IsDisposed);
+            Assert.IsTrue(facilityEntry.Host, "A의 실물 소멸이 끝나기 전에 합류해야 합니다.");
             Assert.AreEqual(1, openingHandle.DisposeCount);
+            Assert.IsTrue(_probe.Flight.IsFlying, "A만 닫을 때 공용 비행은 계속됩니다.");
+            Assert.AreEqual(0, _probe.T0StartCount);
 
-            _entry.Dispose();
-
+            FlightRaceSample atT0 = DisposeAndAssertBoundary();
+            Assert.AreEqual(beforeClosing, atT0);
             Assert.AreEqual(1, openingHandle.DisposeCount);
             Assert.AreEqual(1, ledger.ExternalUnitDisposeCount);
             Assert.IsTrue(ledger.ShutdownHandle.IsT0Complete);
-            Assert.IsNull(_entry.Score);
+            Assert.AreEqual(ScopeTeardownState.PendingDeferredDestroy, ledger.ShutdownHandle.State);
+            Assert.AreEqual(1, ledger.ShutdownHandle.UnreturnedLeaseCount);
+            Assert.AreEqual(0, provider.ReleaseAttempts);
 
-            yield return null;
-            Assert.IsTrue(arrowRoot == null);
-            Assert.AreEqual(0, oldScore.Entries);
-
-            yield return null;
+            yield return AssertNothingProgresses(atT0);
+            Assert.IsTrue(facilityEntry.Host == null);
+            Assert.AreEqual(1, openingHandle.DisposeCount);
             Assert.IsTrue(ledger.ShutdownHandle.IsT1Complete);
             Assert.AreEqual(ScopeTeardownState.Completed, ledger.ShutdownHandle.State);
+            Assert.AreEqual(1, provider.ReleaseAttempts);
             Assert.AreEqual(1, provider.SuccessfulReleases);
         }
 
