@@ -132,8 +132,19 @@ namespace BowSimulator.Core
                     }
                 });
 
-                // 3. 환경 생성·런타임 루트 원장 등록 및 월드/표면 초기화
-                ownedSpawn = new SpawnManager(gameObject, lease);
+                // 3. 환경 생성·런타임 루트 및 소유 컴포넌트 원장 등록 및 월드/표면 초기화
+                ScopeGenerationLedger ledgerForSpawn = _ledger;
+                ownedSpawn = new SpawnManager(
+                    gameObject,
+                    lease,
+                    component => ledgerForSpawn.TrackRuntimeComponent(component),
+                    target =>
+                    {
+                        if (target is Transform root)
+                            ledgerForSpawn.MarkRuntimeRootDestroyRequested(root);
+                        else if (target is Component component)
+                            ledgerForSpawn.MarkRuntimeComponentDestroyRequested(component);
+                    });
                 _spawn = ownedSpawn;
                 _ledger.TrackRuntimeRoot(ownedSpawn.Root);
                 ownedSpawn.SpawnEnvironment(lease.Config.Environment);

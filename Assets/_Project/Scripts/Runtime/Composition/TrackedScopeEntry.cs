@@ -15,6 +15,8 @@ namespace BowSimulator.Composition
         public bool IsClosing { get; private set; }
         public bool IsDisposed { get; private set; }
         public bool IsEngineDestroying { get; private set; }
+        public bool HasRequestedHostDestroy { get; private set; }
+        public int HostDestroyRequestCount { get; private set; }
 
         public TrackedScopeEntry(string scopeKey, int generation, bool isChild, GameObject host)
         {
@@ -37,5 +39,11 @@ namespace BowSimulator.Composition
         public void MarkClosing() => IsClosing = true;
         public void MarkDisposed() => IsDisposed = true;
         public void MarkEngineDestroying() => IsEngineDestroying = true;
+
+        public void MarkHostDestroyRequested()
+        {
+            HasRequestedHostDestroy = true;
+            HostDestroyRequestCount++;
+        }
     }
 }

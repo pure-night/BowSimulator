@@ -1,3 +1,4 @@
+using System;
 using BowSimulator.Projectiles;
 using BowSimulator.RangeArt;
 using BowSimulator.VR;
@@ -11,6 +12,8 @@ namespace BowSimulator.Core
     {
         private readonly GameObject _owner;
         private readonly RangePrefabCatalog _catalog;
+        private readonly Action<Component> _onOwnedComponentSpawned;
+        private readonly Action<Object> _onDestroyRequested;
         private RangeRigTemplate _rig;
         private Transform _world;
         private Light _sun;
@@ -41,10 +44,16 @@ namespace BowSimulator.Core
         internal MarkerVisual Denied { get; private set; }
         internal MarkerVisual Padlock { get; private set; }
 
-        internal SpawnManager(GameObject owner, PrefabLease lease)
+        internal SpawnManager(
+            GameObject owner,
+            PrefabLease lease,
+            Action<Component> onOwnedComponentSpawned = null,
+            Action<Object> onDestroyRequested = null)
         {
             _owner = owner;
             _catalog = lease.Catalog;
+            _onOwnedComponentSpawned = onOwnedComponentSpawned;
+            _onDestroyRequested = onDestroyRequested;
             Config = lease.Config;
             Root = Group("RuntimeRoot", owner.transform);
         }
@@ -116,6 +125,7 @@ namespace BowSimulator.Core
             Denied = Marker(_catalog.TeleportDenied, world, "TeleportDenied");
             Padlock = Marker(_catalog.LockMarker, world, "LockMarker");
             Weapon = _owner.AddComponent<WeaponControllerBehaviour>();
+            _onOwnedComponentSpawned?.Invoke(Weapon);
             world.gameObject.SetActive(true);
             Projectiles.gameObject.SetActive(true);
         }
@@ -155,8 +165,16 @@ namespace BowSimulator.Core
             _lighting?.Restore();
             if (Root) Root.gameObject.SetActive(false);
             if (isEngineUnload || !_owner || !_owner.scene.isLoaded) return;
-            if (Weapon) Object.Destroy(Weapon);
-            if (Root) Object.Destroy(Root.gameObject);
+            if (Weapon)
+            {
+                Object.Destroy(Weapon);
+                _onDestroyRequested?.Invoke(Weapon);
+            }
+            if (Root)
+            {
+                Object.Destroy(Root.gameObject);
+                _onDestroyRequested?.Invoke(Root);
+            }
         }
     }
 }

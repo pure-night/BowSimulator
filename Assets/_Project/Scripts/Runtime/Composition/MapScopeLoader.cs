@@ -150,11 +150,11 @@ namespace BowSimulator.Composition
         private static void HandleScopeEngineDestroy(ScopeGenerationLedger ledger, TrackedScopeEntry entry)
         {
             entry.MarkEngineDestroying();
-            // 실제 씬 언로드인지 개별 호스트 강제 파괴인지 구분해 나머지 형제 호스트·루트 방치를 차단한다.
-            bool isSceneUnloading = !entry.Host || !entry.Host.scene.isLoaded;
             if (!ledger.IsClosingOrClosed)
             {
-                ledger.ExecuteT0(isWholeHierarchyDestroying: isSceneUnloading);
+                // 엔진 파괴 패스 중에는 씬 언로드·전체 계층 파괴·단일 호스트 파괴·컴포넌트 단독 파괴를
+                // 동기적으로 구분할 수 없으므로 T0 즉시 파괴 요청을 보류하고, 엔진 파괴 완료 뒤 실제 잔류만 회수한다.
+                ledger.ExecuteT0(isWholeHierarchyDestroying: true);
             }
         }
     }

@@ -44,9 +44,13 @@ namespace BowSimulator.Weapons
         private float _lastVisibleDrawDist;
         private Vector3 _lastVisibleNockPos;
         private bool _hasVisibleBowPose;
+        private bool _isShutdownStopped;
+        private Delegate _cachedOnArrowFiredKey;
+        private Delegate[] _cachedOnArrowFiredList;
 
         public event Action<ArrowShotResult> OnArrowFired;
 
+        public bool IsShutdownStopped => _isShutdownStopped;
         public WeaponProfile Profile => _profile;
         public BowInteractionConfig Config => _config;
         public PersonalDrawSettings PersonalDrawSettings => _personalDrawSettings;
@@ -83,8 +87,25 @@ namespace BowSimulator.Weapons
             _handStates[1] = HandState.Empty;
         }
 
+        /// <summary>
+        /// 종료 T0 차단: 진행 중인 OnArrowFired 후속 구독자, 진행 스택 후속 쓰기, 후속 Step 및 설정 쓰기를 즉시 차단한다.
+        /// </summary>
+        public void StopForShutdown()
+        {
+            if (_isShutdownStopped)
+            {
+                return;
+            }
+
+            _isShutdownStopped = true;
+            OnArrowFired = null;
+            _cachedOnArrowFiredKey = null;
+            _cachedOnArrowFiredList = null;
+        }
+
         public void SetWeaponProfile(WeaponProfile profile)
         {
+            if (_isShutdownStopped) return;
             if (profile != null)
             {
                 _profile = profile;
@@ -93,6 +114,7 @@ namespace BowSimulator.Weapons
 
         public void SetHandGripMode(HandSide hand, GripMode mode)
         {
+            if (_isShutdownStopped) return;
             _gripDetectors[(int)hand].SetConfiguredMode(mode);
         }
 
@@ -113,11 +135,13 @@ namespace BowSimulator.Weapons
 
         public bool TrySetPersonalMaxDrawCm(int centimeters)
         {
+            if (_isShutdownStopped) return false;
             return _personalDrawSettings.TrySetMaxDrawCm(centimeters, _loadingProcedure.HasLoadedProjectile);
         }
 
         public void ResetSession()
         {
+            if (_isShutdownStopped) return;
             _loadingProcedure.Reset();
             _fireSignal.ClearUnconsumedSignal();
             _alignmentSolver.Reset();
@@ -154,7 +178,11 @@ namespace BowSimulator.Weapons
 
         private void AdvanceRig(ref WeaponFrameInput input, bool isPaused)
         {
-            var delta = Motion.Move(in input, isPaused);
+            if (_isShutdownStopped) return;
+            IFrameMotion motion = Motion;
+            if (motion == null) return;
+            var delta = motion.Move(in input, isPaused);
+            if (_isShutdownStopped) return;
             if (!isPaused && delta.HasMotion)
             {
                 delta.Apply(ref input.LeftHand);
@@ -184,11 +212,13 @@ namespace BowSimulator.Weapons
                 }
                 _alignmentSolver.MoveWithRig(in delta);
             }
-            Motion.PrepareHands(ref input, isPaused);
+            if (_isShutdownStopped) return;
+            motion.PrepareHands(ref input, isPaused);
         }
 
         public void ResetHandOrigins()
         {
+            if (_isShutdownStopped) return;
             for (int i = 0; i < 2; ++i)
             {
                 _hasTrackedOrigin[i] = false;
@@ -216,6 +246,7 @@ namespace BowSimulator.Weapons
 
         public WeaponFrameOutput Step(in WeaponFrameInput source)
         {
+            if (_isShutdownStopped) return default;
             var input = source;
             float dt = Mathf.Max(0f, input.DeltaTime);
             WeaponActionEvent events = WeaponActionEvent.CreateEmpty();
@@ -383,7 +414,11 @@ namespace BowSimulator.Weapons
             // Stage 3: Locomotion pause flag (§1.4 #3, §6.5)
             events.ShouldPauseLocomotion = _safetyLockController.HasAnyGlobalOrHandLock
                 || _safetyLockController.IsWeaponLocked;
-            if (Motion != null) AdvanceRig(ref input, events.ShouldPauseLocomotion);
+            if (Motion != null)
+            {
+                AdvanceRig(ref input, events.ShouldPauseLocomotion);
+                if (_isShutdownStopped) return default;
+            }
             events.HasLeftTargetPulse = input.LeftHand.HasTargetPulse;
             events.HasRightTargetPulse = input.RightHand.HasTargetPulse;
             for (int i = 0; i < 2; i++)
@@ -469,6 +504,7 @@ namespace BowSimulator.Weapons
                 in finalSnapshot,
                 ref events,
                 ref shotResult);
+            if (_isShutdownStopped) return default;
 
             // Stage 6: Retrieve, grab & nock (§1.4 #6, §2.3, §2.4, §3.2, §3.3)
             HandleRetrieveGrabAndNock(
@@ -477,6 +513,7 @@ namespace BowSimulator.Weapons
                 maxDrawMeters,
                 ref events,
                 ref finalSnapshot);
+            if (_isShutdownStopped) return default;
 
             // Stage 7: Teleport eligibility (§1.4 #7, §6.2, R0-D3)
             hasStringHand = TryGetStringHand(out stringHand);
@@ -1185,7 +1222,11 @@ namespace BowSimulator.Weapons
                     _hasTriggeredMaxDrawHaptic = false;
                     events.StringReturnDurationSeconds = _config.StringReturnFireSeconds;
 
-                    OnArrowFired?.Invoke(shotResult);
+                    InvokeArrowFired(shotResult);
+                    if (_isShutdownStopped)
+                    {
+                        return;
+                    }
 
                     if (hasStringHand)
                     {
@@ -1972,6 +2013,72 @@ namespace BowSimulator.Weapons
                 _handStates[idx] = HandState.Empty;
                 _gripDetectors[idx].ClearWaitingForNewPress();
             }
+        }
+
+        private void InvokeArrowFired(ArrowShotResult shotResult)
+        {
+            if (_isShutdownStopped)
+            {
+                return;
+            }
+
+            Action<ArrowShotResult> initial = OnArrowFired;
+            if (initial == null)
+            {
+                _cachedOnArrowFiredKey = null;
+                _cachedOnArrowFiredList = null;
+                return;
+            }
+
+            if (!ReferenceEquals(initial, _cachedOnArrowFiredKey) || _cachedOnArrowFiredList == null)
+            {
+                _cachedOnArrowFiredKey = initial;
+                _cachedOnArrowFiredList = initial.GetInvocationList();
+            }
+
+            Delegate[] list = _cachedOnArrowFiredList;
+            Delegate snapshotAtStart = _cachedOnArrowFiredKey;
+            for (int i = 0; i < list.Length; i++)
+            {
+                if (_isShutdownStopped)
+                {
+                    return;
+                }
+
+                Action<ArrowShotResult> current = OnArrowFired;
+                if (current == null)
+                {
+                    return;
+                }
+
+                Delegate target = list[i];
+                if (!ReferenceEquals(current, snapshotAtStart) && !HasOnArrowFiredHandler(current, target))
+                {
+                    continue;
+                }
+
+                ((Action<ArrowShotResult>)target).Invoke(shotResult);
+            }
+        }
+
+        private bool HasOnArrowFiredHandler(Action<ArrowShotResult> current, Delegate target)
+        {
+            if (!ReferenceEquals(current, _cachedOnArrowFiredKey) || _cachedOnArrowFiredList == null)
+            {
+                _cachedOnArrowFiredKey = current;
+                _cachedOnArrowFiredList = current.GetInvocationList();
+            }
+
+            Delegate[] list = _cachedOnArrowFiredList;
+            for (int i = 0; i < list.Length; i++)
+            {
+                if (ReferenceEquals(list[i], target) || list[i].Equals(target))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
     }
 }
