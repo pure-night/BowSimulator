@@ -76,6 +76,7 @@ namespace BowSimulator.UI
 
         public void SetControllerOpacity(float opacity)
         {
+            if (_isDisposed) return;
             _leftBridge.SetOpacity(opacity);
             _rightBridge.SetOpacity(opacity);
         }
@@ -83,17 +84,27 @@ namespace BowSimulator.UI
         private void HandleRecall(bool isBow) =>
             OnRecallRequested?.Invoke(isBow ? RecallButton.Bow : RecallButton.Quiver);
 
-        public void Notify(string notice) => _menu.Notify(notice);
+        public void Notify(string notice)
+        {
+            if (!_isDisposed) _menu.Notify(notice);
+        }
 
         public bool ConsumeMenuInput(in HandSample left, in HandSample right, Pose eyes,
             Pose leftAim, Pose rightAim, bool canPlay, out bool canRight)
         {
+            if (_isDisposed)
+            {
+                canRight = false;
+                return true;
+            }
             bool wasOpen = _menu.IsOpen;
             bool canLeft = canPlay && left.HasButtons && left.HasRotation && left.HasEstimate;
             canRight = canPlay && right.HasButtons && right.HasRotation && right.HasEstimate;
             _menu.Tick(eyes, canPlay && left.IsMenuPressed, leftAim, rightAim,
                 canLeft, canRight, left.IsSelectPressed, right.IsSelectPressed);
-            return !canPlay || wasOpen || _menu.IsOpen;
+            // 메뉴 조작의 통지에서 종료됐으면 이 프레임의 손 입력은 더 쓰지 않는다.
+            if (_isDisposed) canRight = false;
+            return _isDisposed || !canPlay || wasOpen || _menu.IsOpen;
         }
 
         private bool AtControl(Vector3 palm)
@@ -107,6 +118,7 @@ namespace BowSimulator.UI
 
         public void Present(in WeaponFrameOutput frame, float deltaTime)
         {
+            if (_isDisposed) return;
             _guide.Draw(_travel);
             var left = frame.LeftHand;
             var right = frame.RightHand;

@@ -33,6 +33,7 @@ namespace BowSimulator.UI
         private readonly LineRenderer[] _lasers = new LineRenderer[2];
         private readonly bool[] _isPressed = new bool[2];
         private bool _isMenuDown;
+        private bool _isDetached;
         private float _until;
         public bool IsOpen => _panel.Root.gameObject.activeSelf;
         public Transform Anchor => _panel.Root;
@@ -90,6 +91,7 @@ namespace BowSimulator.UI
 
         private void HandleChange(RangeOption option)
         {
+            if (_isDetached) return;
             int value = _preferences[option];
             _values[Array.IndexOf(Order, option)].text = option switch
             {
@@ -108,15 +110,21 @@ namespace BowSimulator.UI
 
         public void Notify(string text)
         {
+            if (_isDetached) return;
             _notice.text = text;
             _until = Time.unscaledTime + 1f;
         }
 
-        public void Detach() => _preferences.OnChanged -= HandleChange;
+        public void Detach()
+        {
+            _isDetached = true;
+            _preferences.OnChanged -= HandleChange;
+        }
 
         public void Tick(Pose eye, bool menu, Pose left, Pose right, bool leftValid, bool rightValid,
             bool leftSelect, bool rightSelect)
         {
+            if (_isDetached) return;
             bool toggle = menu && !_isMenuDown;
             _isMenuDown = menu;
             bool wasOpen = IsOpen;

@@ -75,8 +75,26 @@ namespace BowSimulator.Settings
                     ((decimal)value / rule.scale).ToString(CultureInfo.InvariantCulture));
                 _saveAt = Math.Min(_saveAt, Time.realtimeSinceStartupAsDouble + 0.75);
             }
-            OnChanged?.Invoke(option);
+            InvokeChanged(option);
             return true;
+        }
+
+        /// <summary>
+        /// 통지 도중 해제된 구독자는 건너뛴다(§7.3). 설정은 게임보다 오래 사는 외부 소유일 수 있으므로
+        /// 앞 구독자가 게임을 종료해도 남아 있는 무관한 구독자에게는 끝까지 통지한다.
+        /// </summary>
+        private void InvokeChanged(RangeOption option)
+        {
+            Action<RangeOption> atStart = OnChanged;
+            if (atStart == null) return;
+            foreach (Delegate target in atStart.GetInvocationList())
+            {
+                Action<RangeOption> current = OnChanged;
+                if (current == null) return;
+                if (!ReferenceEquals(current, atStart) && Array.IndexOf(current.GetInvocationList(), target) < 0)
+                    continue;
+                ((Action<RangeOption>)target).Invoke(option);
+            }
         }
 
         public void Adjust(RangeOption option, int direction)
